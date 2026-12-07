@@ -1,0 +1,374 @@
+const $ = (id) => document.getElementById(id);
+const state = { tabId: null, tabUrl: "", result: null, variant: 0, manualPlatform: false };
+
+// ---------- util UI ----------
+function setStatus(msg, type = "") {
+  const el = $("status");
+  if (!msg) { el.hidden = true; return; }
+  el.hidden = false;
+  el.className = "status " + type;
+  el.innerHTML = (type === "load" ? '<span class="spin"></span>' : "") + escapeHtml(msg);
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const curPlatform = () => $("platform").value;
+const P = () => PLATFORMS[curPlatform()] || PLATFORMS.general;
+
+function hashtagsText() { return $("outHashtags").value.trim(); }
+function tagsList() { return $("outTags").value.split(",").map((t) => t.trim()).filter(Boolean); }
+function captionFinal() {
+  const cap = $("outCaption").value.trim();
+  const h = hashtagsText();
+  if ($("appendHashtags").checked && h && !cap.includes(h)) return cap + "\n\n" + h;
+  return cap;
+}
+
+function updateCounters() {
+  const p = P();
+  const set = (id, len, max) => {
+    const el = document.querySelector(`.counter[data-for="${id}"]`);
+    el.textContent = max ? `${len}/${max}` : `${len}`;
+    el.classList.toggle("over", !!max && len > max);
+  };
+  set("outTitle", $("outTitle").value.length, p.titleMax);
+  set("outCaption", captionFinal().length, p.captionMax);
+  set("outHashtags", hashtagsText() ? hashtagsText().split(/\s+/).length : 0, 0);
+  const tags = tagsList();
+  set("outTags", tags.join(",").length, p.tagsMaxChars || 0);
+}
+
+// ---------- platform & tab ----------
+function fillPlatformSelect() {
+  $("platform").innerHTML = Object.entries(PLATFORMS)
+    .map(([k, p]) => `<option value="${k}">${p.icon} ${p.label}</option>`).join("");
+}
+
+async function applyPlatformDefaults() {
+  const p = P();
+  const { prefs = {} } = await chrome.storage.local.get("prefs");
+  const c = prefs.counts?.[curPlatform()] || {};
+  $("hashtagCount").value = c.h ?? p.defaultHashtags;
+  $("tagCount").value = c.t ?? p.defaultTags;
+  $("tagCount").disabled = !p.fields.tags;
+  $("fTags").hidden = !p.fields.tags;
+  $("btnFill").textContent = `⚡ Isi Otomatis ke ${p.label}`;
+  updateCounters();
+}
+
+async function refreshTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab) return;
+    state.tabId = tab.id;
+    state.tabUrl = tab.url || "";
+    const det = detectPlatform(state.tabUrl);
+    $("detected").textContent = det === "general" ? "tidak terdeteksi" : `terdeteksi: ${PLATFORMS[det].label}`;
+    if (!state.manualPlatform && det !== "general" && curPlatform() !== det) {
+      $("platform").value = det;
+      await applyPlatformDefaults();
+    }
+  } catch (e) { console.warn(e); }
+}
+
+async function refreshProviderBadge() {
+  const s = await getSettings();
+  $("providerBadge").textContent = `${PROVIDERS[s.provider].label.split(" ")[0]} · ${modelFor(s)}`;
+  if (!s.apiKeys[s.provider]) {
+    setStatus("API key belum diisi. Klik ⚙️ Pengaturan untuk memasukkan API key (Gemini gratis).", "warn");
+  } else if ($("status").textContent.startsWith("API key belum")) {
+    setStatus("");
+  }
+  return s;
+}
+
+// ---------- generate ----------
+async function savePrefs() {
+  const { prefs = {} } = await chrome.storage.local.get("prefs");
+  prefs.language = $("language").value;
+  prefs.tone = $("tone").value;
+  prefs.counts = prefs.counts || {};
+  prefs.counts[curPlatform()] = { h: +$("hashtagCount").value, t: +$("tagCount").value };
+  prefs.context = $("context").value;
+  await chrome.storage.local.set({ prefs });
+}
+
+async function doGenerate(isRegen = false) {
+  const keyword = $("keyword").value.trim();
+  if (!keyword) { setStatus("Isi kata kunci dulu.", "err"); $("keyword").focus(); return; }
+  const clamp = (id, max) => {
+    const el = $(id); const v = Math.max(0, Math.min(max, +el.value || 0));
+    const changed = v !== (+el.value || 0); el.value = v; return changed;
+  };
+  const fixedH = clamp("hashtagCount", 30);
+  const fixedT = clamp("tagCount", 40);
+  state.variant = isRegen ? state.variant + 1 : 0;
+  const btns = [$("btnGenerate"), $("btnRegen")];
+  btns.forEach((b) => (b.disabled = true));
+  setStatus(`Sedang membuat untuk ${P().label}...`, "load");
+  await savePrefs();
+  try {
+    const result = await generateMetadata({
+      keyword,
+      context: $("context").value.trim(),
+      platform: curPlatform(),
+      tone: $("tone").value,
+      language: $("language").value,
+      hashtagCount: +$("hashtagCount").value || 0,
+      tagCount: +$("tagCount").value || 0,
+      variant: state.variant
+    });
+    renderResult(result);
+    await addHistory(keyword, result);
+    setStatus((fixedH || fixedT ? "Catatan: jumlah tag dibatasi maks 40 & hashtag maks 30 (YouTube hanya menerima total 500 karakter tag).\n" : "") +
+      "Selesai! Edit bila perlu, lalu klik ⚡ Isi Otomatis atau 📍 Pilih kolom.", fixedH || fixedT ? "warn" : "ok");
+  } catch (e) {
+    setStatus(e.message || String(e), "err");
+  } finally {
+    btns.forEach((b) => (b.disabled = false));
+  }
+}
+
+function renderResult(r) {
+  state.result = r;
+  $("results").hidden = false;
+  $("outTitle").value = r.title || "";
+  $("outCaption").value = r.caption || "";
+  $("outHashtags").value = (r.hashtags || []).join(" ");
+  $("outTags").value = (r.tags || []).join(", ");
+  const alt = $("altTitles");
+  alt.innerHTML = "";
+  (r.alt_titles || []).forEach((t) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.title = "Klik untuk pakai judul ini";
+    b.textContent = t;
+    b.onclick = () => {
+      const cur = $("outTitle").value;
+      $("outTitle").value = t;
+      b.textContent = cur;
+      updateCounters();
+    };
+    alt.appendChild(b);
+  });
+  updateCounters();
+  $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ---------- isi ke halaman ----------
+async function inject() {
+  if (!state.tabId) await refreshTab();
+  if (/^(chrome|edge|about|chrome-extension):/i.test(state.tabUrl) || state.tabUrl.startsWith("https://chromewebstore.google.com")) {
+    throw new Error("Halaman ini tidak bisa diisi oleh ekstensi. Buka halaman upload media sosial dulu.");
+  }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: state.tabId, allFrames: true }, files: ["content.js"] });
+  } catch (e) {
+    throw new Error("Tidak bisa mengakses halaman ini. Pastikan tab aktif adalah halaman upload YouTube/TikTok/IG/FB/Threads/X/Pinterest, lalu muat ulang (F5) halamannya.\nDetail: " + e.message);
+  }
+}
+
+async function doFill() {
+  const platform = curPlatform();
+  const p = P();
+  const data = {
+    title: p.fields.title ? $("outTitle").value.trim() : "",
+    caption: captionFinal(),
+    tags: p.fields.tags ? tagsList() : []
+  };
+  if (!data.caption && !data.title) { setStatus("Belum ada hasil untuk diisi.", "err"); return; }
+  $("btnFill").disabled = true;
+  setStatus("Mengisi kolom di halaman...", "load");
+  try {
+    await refreshTab();
+    await inject();
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: state.tabId, allFrames: true },
+      func: (pf, d) => (window.__SG ? window.__SG.fill(pf, d) : { results: {} }),
+      args: [platform, data]
+    });
+    const merged = {};
+    for (const r of res) {
+      for (const [k, v] of Object.entries(r.result?.results || {})) merged[k] = merged[k] || v;
+    }
+    const names = { title: "Judul", caption: "Caption", tags: "Tag" };
+    const want = Object.keys(data).filter((k) => (Array.isArray(data[k]) ? data[k].length : data[k]));
+    const ok = want.filter((k) => merged[k]);
+    const fail = want.filter((k) => !merged[k]);
+    if (!ok.length) {
+      setStatus(`Kolom tidak ditemukan. Pastikan form upload/posting ${p.label} sudah terbuka (video sudah dipilih).\nAlternatif: pakai tombol 📍 Pilih kolom lalu klik kolomnya.`, "err");
+    } else if (fail.length) {
+      setStatus(`Berhasil: ${ok.map((k) => names[k]).join(", ")}.\nGagal: ${fail.map((k) => names[k]).join(", ")} — pakai 📍 Pilih kolom atau 📋 Salin.${fail.includes("tags") && platform === "youtube" ? "\n(YouTube: klik 'Tampilkan lainnya' agar kolom Tag muncul.)" : ""}`, "warn");
+    } else {
+      setStatus(`Berhasil diisi: ${ok.map((k) => names[k]).join(", ")}. Periksa lagi sebelum publish ya.`, "ok");
+    }
+  } catch (e) {
+    setStatus(e.message || String(e), "err");
+  } finally {
+    $("btnFill").disabled = false;
+  }
+}
+
+function pickText(kind) {
+  if (kind === "title") return $("outTitle").value.trim();
+  if (kind === "caption") return captionFinal();
+  if (kind === "hashtags") return hashtagsText();
+  if (kind === "tags") return tagsList().join(", ");
+  return "";
+}
+
+async function doPick(kind) {
+  const text = pickText(kind);
+  if (!text) { setStatus("Teks kosong.", "err"); return; }
+  try {
+    await refreshTab();
+    await inject();
+    await chrome.scripting.executeScript({
+      target: { tabId: state.tabId, allFrames: true },
+      func: (t) => window.__SG && window.__SG.startPick(t),
+      args: [text]
+    });
+    setStatus("Arahkan mouse ke halaman, lalu KLIK kolom tujuan (kotak ungu). Tekan Esc untuk batal.", "load");
+  } catch (e) {
+    setStatus(e.message || String(e), "err");
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === "sg-picked") {
+    setStatus("Teks berhasil dimasukkan ke kolom.", "ok");
+    if (state.tabId) {
+      chrome.scripting.executeScript({
+        target: { tabId: state.tabId, allFrames: true },
+        func: () => window.__SG && window.__SG.stopPick()
+      }).catch(() => {});
+    }
+  }
+});
+
+async function readFromPage() {
+  try {
+    await refreshTab();
+    await inject();
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: state.tabId, allFrames: true },
+      func: () => (window.__SG ? window.__SG.readContext() : "")
+    });
+    const text = res.map((r) => r.result).filter(Boolean).join(" | ");
+    if (text) {
+      $("context").value = ($("context").value ? $("context").value + "\n" : "") + text;
+      setStatus("Info dari halaman ditambahkan ke konteks.", "ok");
+    } else {
+      setStatus("Tidak ada info yang bisa dibaca dari halaman ini.", "warn");
+    }
+  } catch (e) { setStatus(e.message, "err"); }
+}
+
+// ---------- salin ----------
+async function copy(text, label = "Teks") {
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus(`${label} disalin ke clipboard.`, "ok");
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+    setStatus(`${label} disalin.`, "ok");
+  }
+}
+
+function copyAll() {
+  const parts = [];
+  if ($("outTitle").value) parts.push("JUDUL:\n" + $("outTitle").value);
+  parts.push("CAPTION:\n" + captionFinal());
+  if (!$("appendHashtags").checked && hashtagsText()) parts.push("HASHTAG:\n" + hashtagsText());
+  if (P().fields.tags && tagsList().length) parts.push("TAG:\n" + tagsList().join(", "));
+  copy(parts.join("\n\n"), "Semua hasil");
+}
+
+// ---------- riwayat ----------
+async function addHistory(keyword, result) {
+  const { history = [] } = await chrome.storage.local.get("history");
+  history.unshift({ ts: Date.now(), platform: curPlatform(), keyword, result });
+  await chrome.storage.local.set({ history: history.slice(0, 30) });
+  renderHistory();
+}
+
+async function renderHistory() {
+  const { history = [] } = await chrome.storage.local.get("history");
+  const box = $("history");
+  if (!history.length) { box.innerHTML = '<p class="muted small">Belum ada riwayat.</p>'; return; }
+  box.innerHTML = "";
+  history.forEach((h) => {
+    const d = document.createElement("div");
+    d.className = "hist-item";
+    const pf = PLATFORMS[h.platform] || PLATFORMS.general;
+    d.innerHTML = `<b>${escapeHtml(h.result.title || h.result.caption.slice(0, 60))}</b><span>${pf.icon} ${pf.label} · ${escapeHtml(h.keyword)} · ${new Date(h.ts).toLocaleString("id-ID")}</span>`;
+    d.onclick = async () => {
+      state.manualPlatform = true;
+      $("platform").value = h.platform;
+      await applyPlatformDefaults();
+      $("keyword").value = h.keyword;
+      renderResult(h.result);
+      setStatus("Dimuat dari riwayat.", "ok");
+    };
+    box.appendChild(d);
+  });
+}
+
+// ---------- kata kunci dari menu klik kanan ----------
+async function consumePendingKeyword() {
+  const { pendingKeyword } = await chrome.storage.local.get("pendingKeyword");
+  if (pendingKeyword) {
+    $("keyword").value = pendingKeyword.trim();
+    await chrome.storage.local.remove("pendingKeyword");
+    $("keyword").focus();
+  }
+}
+
+// ---------- init ----------
+async function init() {
+  fillPlatformSelect();
+  const { prefs = {} } = await chrome.storage.local.get("prefs");
+  if (prefs.language) $("language").value = prefs.language;
+  if (prefs.tone) $("tone").value = prefs.tone;
+  if (prefs.context) $("context").value = prefs.context;
+
+  const s = await refreshProviderBadge();
+  $("appendHashtags").checked = s.appendHashtagsToCaption !== false;
+  if (s.language && !prefs.language) $("language").value = s.language;
+  if (s.tone && !prefs.tone) $("tone").value = s.tone;
+
+  $("platform").value = "general";
+  await refreshTab();
+  await applyPlatformDefaults();
+  await consumePendingKeyword();
+  renderHistory();
+
+  $("platform").addEventListener("change", async () => { state.manualPlatform = true; await applyPlatformDefaults(); });
+  $("btnGenerate").onclick = () => doGenerate(false);
+  $("btnRegen").onclick = () => doGenerate(true);
+  $("btnFill").onclick = doFill;
+  $("btnCopyAll").onclick = copyAll;
+  $("btnSettings").onclick = () => chrome.runtime.openOptionsPage();
+  $("btnReadPage").onclick = readFromPage;
+  $("btnClearHistory").onclick = async () => { await chrome.storage.local.set({ history: [] }); renderHistory(); };
+  $("keyword").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doGenerate(false); });
+  ["outTitle", "outCaption", "outHashtags", "outTags"].forEach((id) => $(id).addEventListener("input", updateCounters));
+  $("appendHashtags").addEventListener("change", updateCounters);
+
+  document.querySelectorAll("[data-copy]").forEach((b) => {
+    b.onclick = () => {
+      const id = b.dataset.copy;
+      copy(id === "outCaption" ? captionFinal() : $(id).value, b.closest(".field").querySelector("label").textContent);
+    };
+  });
+  document.querySelectorAll("[data-pick]").forEach((b) => { b.onclick = () => doPick(b.dataset.pick); });
+
+  chrome.tabs.onActivated.addListener(() => { state.manualPlatform = false; refreshTab(); });
+  chrome.tabs.onUpdated.addListener((id, info) => { if (id === state.tabId && info.url) { state.manualPlatform = false; refreshTab(); } });
+  chrome.storage.onChanged.addListener((ch) => {
+    if (ch.pendingKeyword?.newValue) consumePendingKeyword();
+    if (ch.settings) refreshProviderBadge();
+  });
+}
+
+init();

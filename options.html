@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pengaturan SosmedGen AI</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="options">
+    <h1><img src="icons/icon48.png" width="36" height="36" alt="" /> Pengaturan SosmedGen AI</h1>
+
+    <section class="card">
+      <h2>1. Pilih AI</h2>
+      <label for="provider">Provider</label>
+      <select id="provider"></select>
+
+      <label for="apiKey">API key</label>
+      <div class="inline">
+        <input id="apiKey" type="password" placeholder="tempel API key di sini" autocomplete="off" />
+        <button id="btnShowKey" type="button">👁</button>
+      </div>
+      <div class="small muted">Dapatkan API key: <a id="keyLink" href="#" target="_blank" rel="noopener"></a></div>
+      <ol class="steps" id="geminiSteps">
+        <li>Buka link di atas, login dengan akun Google.</li>
+        <li>Klik <b>Create API key</b>, salin kuncinya.</li>
+        <li>Tempel di kolom API key, lalu klik <b>Simpan</b> dan <b>Tes koneksi</b>.</li>
+      </ol>
+
+      <label for="model">Model</label>
+      <div class="inline">
+        <input id="model" list="modelList" placeholder="kosongkan = default" />
+        <button id="btnModels" type="button">Muat daftar model</button>
+      </div>
+      <datalist id="modelList"></datalist>
+      <div class="small muted" id="modelHint"></div>
+
+      <label for="temperature">Kreativitas: <span id="tempVal"></span></label>
+      <input id="temperature" type="range" min="0" max="1.5" step="0.1" />
+    </section>
+
+    <section class="card">
+      <h2>2. Profil konten (opsional)</h2>
+      <label for="brand">Nama channel / brand / website</label>
+      <input id="brand" placeholder="contoh: nama channel dan link website kamu" />
+      <label for="cta">CTA default</label>
+      <input id="cta" placeholder="contoh: Cek harga terbaru di link bio / subscribe untuk review berikutnya" />
+      <label for="extraRules">Aturan tambahan untuk AI</label>
+      <textarea id="extraRules" rows="4" placeholder="contoh: selalu sebut tahun 2026 di judul; jangan pakai kata 'terbaik'; tambahkan kalimat 'Link pembelian ada di deskripsi'"></textarea>
+      <div class="grid2">
+        <div>
+          <label for="language">Bahasa default</label>
+          <select id="language">
+            <option value="id">Indonesia</option>
+            <option value="en">English</option>
+            <option value="mix">Campur Indo-English</option>
+            <option value="jv">Jawa santai</option>
+            <option value="ms">Melayu</option>
+          </select>
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <label class="check"><input type="checkbox" id="appendHashtags" /> Hashtag digabung ke caption</label>
+        </div>
+      </div>
+    </section>
+
+    <button id="btnSave" class="primary" style="width:auto;padding:10px 22px">💾 Simpan</button>
+    <button id="btnTest" type="button" style="margin-left:8px">🧪 Tes koneksi</button>
+    <span id="saved" class="saved"></span>
+    <p class="small muted" style="margin-top:18px">API key hanya disimpan di browser ini (chrome.storage.local) dan dikirim langsung ke provider AI yang kamu pilih.</p>
+  </div>
+  <script src="platforms.js"></script>
+  <script src="ai.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

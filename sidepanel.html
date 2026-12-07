@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SosmedGen AI</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icons/icon32.png" alt="" width="22" height="22" />
+      <b>SosmedGen AI</b>
+    </div>
+    <div class="top-actions">
+      <span id="providerBadge" class="badge" title="Provider AI aktif"></span>
+      <button id="btnSettings" class="icon-btn" title="Pengaturan">⚙️</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="row">
+        <label for="platform">Platform</label>
+        <span id="detected" class="muted small"></span>
+      </div>
+      <select id="platform"></select>
+
+      <label for="keyword">Kata kunci / topik video</label>
+      <textarea id="keyword" rows="2" placeholder="contoh: review hp 2 jutaan kamera terbaik 2026"></textarea>
+
+      <details id="moreBox">
+        <summary>Detail tambahan (opsional)</summary>
+        <label for="context">Konteks / poin penting video</label>
+        <textarea id="context" rows="3" placeholder="contoh: unboxing, tes kamera malam, tes game, kelebihan & kekurangan, harga mulai 2,3 juta"></textarea>
+        <button id="btnReadPage" class="link-btn" type="button">↳ Ambil info dari halaman</button>
+      </details>
+
+      <div class="grid2">
+        <div>
+          <label for="language">Bahasa</label>
+          <select id="language">
+            <option value="id">Indonesia</option>
+            <option value="en">English</option>
+            <option value="mix">Campur Indo-English</option>
+            <option value="jv">Jawa santai</option>
+            <option value="ms">Melayu</option>
+          </select>
+        </div>
+        <div>
+          <label for="tone">Gaya</label>
+          <select id="tone">
+            <option value="santai">Santai</option>
+            <option value="profesional dan informatif">Profesional</option>
+            <option value="clickbait tapi jujur, bikin penasaran">Bikin penasaran</option>
+            <option value="lucu dan menghibur">Lucu</option>
+            <option value="edukatif, jelas, to the point">Edukatif</option>
+            <option value="hard selling / jualan, menonjolkan manfaat dan promo">Jualan</option>
+            <option value="emosional dan storytelling">Storytelling</option>
+          </select>
+        </div>
+        <div>
+          <label for="hashtagCount">Jumlah hashtag (maks 30)</label>
+          <input id="hashtagCount" type="number" min="0" max="30" />
+        </div>
+        <div>
+          <label for="tagCount">Jumlah tag (maks 40)</label>
+          <input id="tagCount" type="number" min="0" max="40" />
+        </div>
+      </div>
+
+      <button id="btnGenerate" class="primary">✨ Generate</button>
+      <div class="hint">Tips: blok teks di halaman mana pun → klik kanan → "Generate dengan SosmedGen AI". Ctrl+Enter = generate.</div>
+    </section>
+
+    <div id="status" class="status" hidden></div>
+
+    <section id="results" class="card" hidden>
+      <div class="field" id="fTitle">
+        <div class="row">
+          <label for="outTitle">Judul</label>
+          <span class="counter" data-for="outTitle"></span>
+        </div>
+        <textarea id="outTitle" rows="2"></textarea>
+        <div id="altTitles" class="chips"></div>
+        <div class="field-actions">
+          <button data-copy="outTitle">📋 Salin</button>
+          <button data-pick="title">📍 Pilih kolom</button>
+        </div>
+      </div>
+
+      <div class="field" id="fCaption">
+        <div class="row">
+          <label for="outCaption">Caption / Deskripsi</label>
+          <span class="counter" data-for="outCaption"></span>
+        </div>
+        <textarea id="outCaption" rows="9"></textarea>
+        <div class="field-actions">
+          <button data-copy="outCaption">📋 Salin</button>
+          <button data-pick="caption">📍 Pilih kolom</button>
+        </div>
+      </div>
+
+      <div class="field" id="fHashtags">
+        <div class="row">
+          <label for="outHashtags">Hashtag</label>
+          <span class="counter" data-for="outHashtags"></span>
+        </div>
+        <textarea id="outHashtags" rows="2"></textarea>
+        <label class="check"><input type="checkbox" id="appendHashtags" /> Gabungkan hashtag ke akhir caption saat diisi/disalin</label>
+        <div class="field-actions">
+          <button data-copy="outHashtags">📋 Salin</button>
+          <button data-pick="hashtags">📍 Pilih kolom</button>
+        </div>
+      </div>
+
+      <div class="field" id="fTags">
+        <div class="row">
+          <label for="outTags">Tag (pisahkan dengan koma)</label>
+          <span class="counter" data-for="outTags"></span>
+        </div>
+        <textarea id="outTags" rows="3"></textarea>
+        <div class="field-actions">
+          <button data-copy="outTags">📋 Salin</button>
+          <button data-pick="tags">📍 Pilih kolom</button>
+        </div>
+      </div>
+
+      <button id="btnFill" class="primary fill">⚡ Isi Otomatis ke Halaman</button>
+      <div class="grid2">
+        <button id="btnRegen">🔄 Generate ulang</button>
+        <button id="btnCopyAll">📋 Salin semua</button>
+      </div>
+    </section>
+
+    <details class="card" id="historyBox">
+      <summary>Riwayat</summary>
+      <div id="history"></div>
+      <button id="btnClearHistory" class="link-btn" type="button">Hapus riwayat</button>
+    </details>
+  </main>
+
+  <script src="platforms.js"></script>
+  <script src="ai.js"></script>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

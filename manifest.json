@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "SosmedGen AI - Judul, Caption & Tag",
+  "short_name": "SosmedGen AI",
+  "version": "1.0.2",
+  "description": "Generate judul, caption, dan tag dengan AI untuk YouTube, TikTok, Instagram, Facebook, Threads, X, dan Pinterest, lalu isi otomatis ke halaman upload.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "SosmedGen AI",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
+  "permissions": ["storage", "sidePanel", "scripting", "activeTab", "tabs", "contextMenus"],
+  "host_permissions": [
+    "https://studio.youtube.com/*",
+    "https://www.youtube.com/*",
+    "https://www.tiktok.com/*",
+    "https://www.instagram.com/*",
+    "https://www.facebook.com/*",
+    "https://web.facebook.com/*",
+    "https://business.facebook.com/*",
+    "https://www.threads.net/*",
+    "https://www.threads.com/*",
+    "https://x.com/*",
+    "https://twitter.com/*",
+    "https://*.pinterest.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://openrouter.ai/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+G" },
+      "description": "Buka panel SosmedGen AI"
+    }
+  }
+}
