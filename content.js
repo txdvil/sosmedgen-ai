@@ -151,114 +151,156 @@
     return true;
   }
 
-  // ---------- Pengisi per platform ----------
-  const fillers = {
-    async youtube(d, log) {
-      const titleEl = findFirst([
+  // ---------- Selector per platform (dipakai pengisi & diagnosa) ----------
+  const SEL = {
+    youtube: {
+      title: [
         "#title-textarea #textbox",
         "ytcp-social-suggestions-textbox#title-textarea [contenteditable]",
         'div#textbox[aria-label*="title" i]', 'div#textbox[aria-label*="judul" i]'
-      ]);
-      const descEl = findFirst([
+      ],
+      caption: [
         "#description-textarea #textbox",
         "ytcp-social-suggestions-textbox#description-textarea [contenteditable]",
         'div#textbox[aria-label*="description" i]', 'div#textbox[aria-label*="deskripsi" i]'
-      ]);
-      if (d.title) log("title", await setField(titleEl, d.title));
-      if (d.caption) log("caption", await setField(descEl, d.caption));
-
-      if (d.tags?.length) {
-        const tagSel = [
-          "#tags-container input#text-input",
-          "ytcp-free-text-chip-bar input",
-          'input[aria-label*="tag" i]'
-        ];
-        let tagInput = findFirst(tagSel);
-        if (!tagInput) {
-          // buka "Tampilkan lainnya / Show more"
-          const more = findFirst(["ytcp-button#toggle-button", "#toggle-button"]);
-          if (more) { more.click(); await sleep(900); }
-          tagInput = findFirst(tagSel);
-        }
-        log("tags", await addChips(tagInput, d.tags, { commaJoin: true }));
-      }
+      ],
+      tags: [
+        "#tags-container input#text-input",
+        "ytcp-free-text-chip-bar input",
+        'input[aria-label*="tag" i]'
+      ]
     },
-
-    async tiktok(d, log) {
-      const cap = findFirst([
+    tiktok: {
+      title: ["input[placeholder*='title' i]", "input[placeholder*='judul' i]"],
+      caption: [
         ".public-DraftEditor-content[contenteditable='true']",
         "[data-e2e='caption_container'] [contenteditable='true']",
         ".caption-editor [contenteditable='true']",
         "div[contenteditable='true'][role='combobox']",
         "div[contenteditable='true']"
-      ]);
-      const titleInput = findFirst(["input[placeholder*='title' i]", "input[placeholder*='judul' i]"]);
-      if (titleInput && d.title) log("title", await setField(titleInput, d.title));
-      if (d.caption) log("caption", await setField(cap, d.caption));
+      ]
     },
-
-    async instagram(d, log) {
-      const root = topDialog() || document;
-      const cap = findFirst([
+    instagram: {
+      dialog: true,
+      caption: [
         'div[contenteditable="true"][aria-label*="caption" i]',
         'div[contenteditable="true"][aria-label*="keterangan" i]',
         'div[contenteditable="true"][role="textbox"]',
         "textarea"
-      ], { root });
-      if (d.caption) log("caption", await setField(cap, d.caption));
+      ]
     },
-
-    async facebook(d, log) {
-      const root = topDialog() || document;
-      const titleEl = findFirst([
+    facebook: {
+      dialog: true,
+      title: [
         'input[aria-label*="title" i]', 'input[aria-label*="judul" i]',
         'input[placeholder*="title" i]', 'input[placeholder*="judul" i]'
-      ], { root });
-      const descEl = findFirst([
+      ],
+      caption: [
         'div[contenteditable="true"][aria-label*="description" i]',
         'div[contenteditable="true"][aria-label*="deskripsi" i]',
         'textarea[aria-label*="description" i]', 'textarea[aria-label*="deskripsi" i]',
         'div[contenteditable="true"][role="textbox"]', "textarea"
-      ], { root });
-      if (titleEl && d.title) log("title", await setField(titleEl, d.title));
-      if (d.caption) log("caption", await setField(descEl, d.caption));
-      const tagInput = findFirst(['input[aria-label*="tag" i]', 'input[placeholder*="tag" i]'], { root });
-      if (tagInput && d.tags?.length) log("tags", await addChips(tagInput, d.tags));
+      ],
+      tags: ['input[aria-label*="tag" i]', 'input[placeholder*="tag" i]']
     },
-
-    async threads(d, log) {
-      const root = topDialog() || document;
-      const el = findFirst(['div[contenteditable="true"][role="textbox"]', 'div[contenteditable="true"]'], { root });
-      if (d.caption) log("caption", await setField(el, d.caption));
+    threads: {
+      dialog: true,
+      caption: ['div[contenteditable="true"][role="textbox"]', 'div[contenteditable="true"]']
     },
-
-    async x(d, log) {
-      const el = findFirst([
-        '[data-testid="tweetTextarea_0"]',
-        'div[contenteditable="true"][role="textbox"]'
-      ]);
-      if (d.caption) log("caption", await setField(el, d.caption));
+    x: {
+      caption: ['[data-testid="tweetTextarea_0"]', 'div[contenteditable="true"][role="textbox"]']
     },
-
-    async pinterest(d, log) {
-      const titleEl = findFirst([
+    pinterest: {
+      title: [
         "#storyboard-selector-title",
         'input[id*="pin-draft-title"]', 'textarea[id*="pin-draft-title"]',
         'input[placeholder*="title" i]', 'input[placeholder*="judul" i]'
-      ]);
-      const descEl = findFirst([
+      ],
+      caption: [
         '[data-test-id="pin-draft-description"] [contenteditable="true"]',
         '#storyboard-selector-description [contenteditable="true"]',
         'div[contenteditable="true"][aria-label*="desc" i]',
         'div[contenteditable="true"][aria-label*="deskripsi" i]',
         'textarea[id*="pin-draft-description"]'
-      ]);
-      if (d.title) log("title", await setField(titleEl, d.title));
-      if (d.caption) log("caption", await setField(descEl, d.caption));
-      const tagInput = findFirst([
+      ],
+      tags: [
         "#storyboard-selector-interest-tags",
         'input[id*="interest-tags"]', 'input[placeholder*="tag" i]', 'input[placeholder*="topik" i]'
-      ]);
+      ]
+    }
+  };
+
+  function findField(platform, field, visible = true) {
+    const conf = SEL[platform];
+    if (!conf || !conf[field]) return null;
+    const root = (conf.dialog && topDialog()) || document;
+    return findFirst(conf[field], { root, visible });
+  }
+
+  // Jumlah chip tag YouTube di sekitar input (untuk cek apakah tag benar-benar masuk)
+  function chipCount(input) {
+    const box = input.closest("ytcp-free-text-chip-bar, #tags-container, ytcp-form-input-container") || input.parentElement?.parentElement;
+    return box ? box.querySelectorAll("ytcp-chip, .chip, [class*='chip-text']").length : 0;
+  }
+
+  // ---------- Pengisi per platform ----------
+  const fillers = {
+    async youtube(d, log) {
+      if (d.title) log("title", await setField(findField("youtube", "title"), d.title));
+      if (d.caption) log("caption", await setField(findField("youtube", "caption"), d.caption));
+
+      if (d.tags?.length) {
+        let tagInput = findField("youtube", "tags");
+        if (!tagInput) {
+          // buka "Tampilkan lainnya / Show more"
+          const more = findFirst(["ytcp-button#toggle-button", "#toggle-button"]);
+          if (more) { more.click(); await sleep(900); }
+          tagInput = findField("youtube", "tags");
+        }
+        if (!tagInput) { log("tags", false); return; }
+        const before = chipCount(tagInput);
+        await addChips(tagInput, d.tags, { commaJoin: true });
+        await sleep(300);
+        const after = chipCount(tagInput);
+        // Kalau gabungan koma tidak dipecah jadi chip, isi satu per satu
+        if (d.tags.length > 1 && (after - before < 2) && (tagInput.value || "").includes(",")) {
+          setNativeValue(tagInput, "");
+          await addChips(tagInput, d.tags);
+        }
+        log("tags", true);
+      }
+    },
+
+    async tiktok(d, log) {
+      const titleInput = findField("tiktok", "title");
+      if (titleInput && d.title) log("title", await setField(titleInput, d.title));
+      if (d.caption) log("caption", await setField(findField("tiktok", "caption"), d.caption));
+    },
+
+    async instagram(d, log) {
+      if (d.caption) log("caption", await setField(findField("instagram", "caption"), d.caption));
+    },
+
+    async facebook(d, log) {
+      const titleEl = findField("facebook", "title");
+      if (titleEl && d.title) log("title", await setField(titleEl, d.title));
+      if (d.caption) log("caption", await setField(findField("facebook", "caption"), d.caption));
+      const tagInput = findField("facebook", "tags");
+      if (tagInput && d.tags?.length) log("tags", await addChips(tagInput, d.tags));
+    },
+
+    async threads(d, log) {
+      if (d.caption) log("caption", await setField(findField("threads", "caption"), d.caption));
+    },
+
+    async x(d, log) {
+      if (d.caption) log("caption", await setField(findField("x", "caption"), d.caption));
+    },
+
+    async pinterest(d, log) {
+      if (d.title) log("title", await setField(findField("pinterest", "title"), d.title));
+      if (d.caption) log("caption", await setField(findField("pinterest", "caption"), d.caption));
+      const tagInput = findField("pinterest", "tags");
       if (tagInput && d.tags?.length) log("tags", await addChips(tagInput, d.tags.slice(0, 10)));
     },
 
@@ -270,6 +312,28 @@
       }
     }
   };
+
+  // ---------- Diagnosa: kolom mana yang ketemu di frame ini ----------
+  function describe(el) {
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += "#" + el.id;
+    const lab = el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("data-testid") || el.getAttribute("data-e2e");
+    if (lab) s += ` "${lab.slice(0, 40)}"`;
+    return s;
+  }
+  function diagnose(platform) {
+    const conf = SEL[platform];
+    if (!conf) return { frame: location.href, fields: {} };
+    const fields = {};
+    for (const f of ["title", "caption", "tags"]) {
+      if (!conf[f]) continue;
+      const vis = findField(platform, f, true);
+      if (vis) { fields[f] = { ok: true, info: describe(vis) }; continue; }
+      const hid = findField(platform, f, false);
+      fields[f] = { ok: false, info: hid ? "ada tapi tersembunyi: " + describe(hid) : "tidak ditemukan" };
+    }
+    return { frame: location.href, fields };
+  }
 
   async function fill(platform, data) {
     const results = {};
@@ -347,5 +411,5 @@
     return bits.join(" | ");
   }
 
-  window.__SG = { fill, startPick, stopPick, readContext };
+  window.__SG = { fill, startPick, stopPick, readContext, diagnose };
 })();

@@ -262,6 +262,33 @@ async function readFromPage() {
   } catch (e) { setStatus(e.message, "err"); }
 }
 
+// ---------- diagnosa kolom ----------
+async function doDiagnose() {
+  const platform = curPlatform();
+  if (platform === "general") { setStatus("Pilih platform dulu (atau buka halaman upload-nya).", "warn"); return; }
+  try {
+    await refreshTab();
+    await inject();
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: state.tabId, allFrames: true },
+      func: (pf) => (window.__SG && window.__SG.diagnose ? window.__SG.diagnose(pf) : null),
+      args: [platform]
+    });
+    const names = { title: "Judul", caption: "Caption", tags: "Tag" };
+    const merged = {};
+    for (const r of res) {
+      for (const [k, v] of Object.entries(r.result?.fields || {})) {
+        if (!merged[k] || (!merged[k].ok && (v.ok || v.info !== "tidak ditemukan"))) merged[k] = v;
+      }
+    }
+    const lines = Object.entries(merged).map(([k, v]) => `${v.ok ? "✅" : "❌"} ${names[k]}: ${v.info}`);
+    const text = `Diagnosa ${P().label} (v${chrome.runtime.getManifest().version})\n${state.tabUrl.split("?")[0]}\n` + lines.join("\n");
+    try { await navigator.clipboard.writeText(text); } catch {}
+    const allOk = lines.length && Object.values(merged).every((v) => v.ok);
+    setStatus(text + "\n(Hasil ini sudah disalin ke clipboard)", allOk ? "ok" : "warn");
+  } catch (e) { setStatus(e.message, "err"); }
+}
+
 // ---------- salin ----------
 async function copy(text, label = "Teks") {
   try {
@@ -348,6 +375,7 @@ async function init() {
   $("btnRegen").onclick = () => doGenerate(true);
   $("btnFill").onclick = doFill;
   $("btnCopyAll").onclick = copyAll;
+  $("btnDiagnose").onclick = doDiagnose;
   $("btnSettings").onclick = () => chrome.runtime.openOptionsPage();
   $("btnReadPage").onclick = readFromPage;
   $("btnClearHistory").onclick = async () => { await chrome.storage.local.set({ history: [] }); renderHistory(); };
