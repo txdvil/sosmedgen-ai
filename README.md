@@ -29,7 +29,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 - Profil konten: nama channel/website, CTA default, aturan tambahan untuk AI
 - Klik kanan teks terpilih → "Generate dengan SosmedGen AI"
 - Riwayat 30 hasil terakhir
-- **YouTube Shopping**: di dialog *Tag products* YouTube Studio muncul bar "💰 Urutkan komisi" (% tertinggi / Rp tertinggi = harga × %, sembunyikan stok habis, muat semua hasil). Pilihan tersimpan dan otomatis diterapkan di pencarian berikutnya.
+- **YouTube Shopping**: di dialog *Tag products* YouTube Studio muncul bar "💰 Urutkan komisi" (% tertinggi / Rp tertinggi = harga × %, sembunyikan stok habis, muat semua hasil). Pilihan tersimpan dan otomatis diterapkan di pencarian berikutnya. Jika bar tidak muncul, klik "💰 Urutkan komisi tertinggi (Tag products)" di panel samping.
 - **🔍 Cek kolom**: menampilkan kolom judul/caption/tag yang dikenali di halaman (hasil otomatis disalin, berguna untuk lapor selector yang gagal)
 
 ## Struktur file
@@ -50,6 +50,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 - API key hanya tersimpan di `chrome.storage.local` browser ini dan dikirim langsung ke provider AI.
 
 ## Changelog
+- **1.1.1** — Deteksi Tag products menembus shadow DOM dan tidak lagi bergantung pada elemen dialog; tombol cadangan "💰 Urutkan komisi tertinggi" di panel samping (memberi laporan bila gagal); perbaikan produk stok habis yang tersembunyi
 - **1.1.0** — Urutkan komisi tertinggi di dialog Tag products YouTube; tombol 🔍 Cek kolom; selector dipusatkan di `SEL`; tag YouTube otomatis diisi satu per satu jika gabungan koma gagal
 - **1.0.2** — Batas jumlah tag/hashtag, batas token jawaban dinaikkan, pesan error lebih jelas
 - **1.0.1** — Otomatis ulang tanpa `temperature` untuk model yang tidak mendukung

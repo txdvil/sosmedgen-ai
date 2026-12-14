@@ -1,9 +1,8 @@
 // SosmedGen AI - Urutkan produk berdasarkan komisi di dialog "Tag products" YouTube Studio.
 // Tidak bergantung pada nama elemen YouTube: baris produk dikenali dari teks "x% commission" / "komisi x%".
-// Urutan diubah lewat CSS `order` (DOM asli tidak dipindah) supaya YouTube tidak rusak.
+// Menembus shadow DOM. Urutan diubah lewat CSS `order` (DOM asli tidak dipindah) supaya YouTube tidak rusak.
 (() => {
   if (window.__SG_YTSHOP) return;
-  window.__SG_YTSHOP = true;
 
   const PCT_RE = /(\d+(?:[.,]\d+)?)\s*%/;
   const COMM_RE = /commission|komisi/i;
@@ -12,80 +11,101 @@
   const cfg = { mode: "off", hideOOS: false }; // mode: off | pct | rp
   let busy = false;
   let timer = null;
+  let bar = null;
+  let lastSig = "";
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const isVisible = (el) => {
-    if (!el || !el.isConnected) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 1 && r.height > 1;
-  };
   const fmtPct = (n) => n.toLocaleString("id-ID", { maximumFractionDigits: 2 }) + "%";
   const fmtRp = (n) => "Rp" + Math.round(n).toLocaleString("id-ID");
 
-  // ---------- deteksi ----------
-  function findDialog() {
-    let best = null;
-    for (const d of document.querySelectorAll('tp-yt-paper-dialog, ytcp-dialog, [role="dialog"]')) {
-      if (!isVisible(d)) continue;
-      const t = d.innerText || "";
-      if (COMM_RE.test(t) && PCT_RE.test(t)) best = d; // yang paling dalam/atas
-    }
-    return best;
+  // ---------- helper lintas shadow DOM ----------
+  const parentOf = (n) => n.parentElement || (n.parentNode instanceof ShadowRoot ? n.parentNode.host : null);
+  function deepContains(a, b) {
+    for (let n = b; n; n = parentOf(n)) if (n === a) return true;
+    return false;
+  }
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  }
+  // baris yang disembunyikan skrip ini (stok habis) tetap dihitung
+  function hiddenByUs(el) {
+    for (let n = el; n; n = parentOf(n)) if (n.dataset && n.dataset.sgHidden) return true;
+    return false;
+  }
+  function walkText(root, cb) {
+    const visit = (node) => {
+      if (node.shadowRoot) visit(node.shadowRoot);
+      const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      let n = w.nextNode();
+      while (n) {
+        if (n.nodeType === 3) cb(n);
+        else if (n.shadowRoot) visit(n.shadowRoot);
+        n = w.nextNode();
+      }
+    };
+    visit(root);
+  }
+  function deepText(el) {
+    // innerText tidak ikut isi shadow root, jadi kumpulkan manual bila perlu
+    const t = el.innerText || "";
+    if (PCT_RE.test(t)) return t;
+    const parts = [];
+    walkText(el, (n) => parts.push(n.nodeValue));
+    return parts.join("\n");
   }
 
-  // Elemen kecil yang berisi teks persen komisi
-  function commissionEls(root) {
+  // ---------- deteksi ----------
+  function commissionEls() {
     const out = new Set();
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let n;
-    while ((n = walker.nextNode())) {
-      if (!PCT_RE.test(n.nodeValue)) continue;
-      let el = n.parentElement;
-      if (!el || el.closest(".sg-ytshop-bar")) continue;
-      for (let i = 0; i < 3 && el; i++, el = el.parentElement) {
+    walkText(document.body, (n) => {
+      const v = n.nodeValue;
+      if (!v || v.length > 120 || !PCT_RE.test(v)) return;
+      let el = n.parentElement || (n.parentNode && n.parentNode.host);
+      if (!el || (el.closest && el.closest(".sg-ytshop-bar"))) return;
+      for (let i = 0; i < 3 && el; i++) {
         const txt = el.textContent || "";
-        if (txt.length > 120) { el = null; break; }
+        if (txt.length > 160) { el = null; break; }
         if (COMM_RE.test(txt)) break;
+        el = parentOf(el);
       }
-      if (el && COMM_RE.test(el.textContent || "")) out.add(el);
-    }
+      if (el && COMM_RE.test(el.textContent || "") && (isVisible(el) || hiddenByUs(el))) out.add(el);
+    });
     return [...out];
   }
 
-  // Kelompokkan: baris = anak langsung dari wadah yang memuat >= 2 teks komisi
-  function findLists(root) {
-    const cEls = commissionEls(root);
+  // Baris = anak langsung dari wadah terdekat yang memuat >= 2 teks komisi
+  function findLists() {
+    const cEls = commissionEls();
     const lists = new Map();
     for (const c of cEls) {
       let node = c;
-      while (node.parentElement && node !== root) {
-        const p = node.parentElement;
+      for (let p = parentOf(node); p && p !== document.documentElement; node = p, p = parentOf(p)) {
         let cnt = 0;
-        for (const o of cEls) if (p.contains(o) && ++cnt >= 2) break;
+        for (const o of cEls) if (deepContains(p, o) && ++cnt >= 2) break;
         if (cnt >= 2) {
           if (!lists.has(p)) lists.set(p, new Set());
           lists.get(p).add(node);
           break;
         }
-        node = p;
       }
     }
-    // buang "baris" yang sebenarnya panel berisi banyak produk
-    return [...lists]
-      .filter(([, rows]) => rows.size >= 2 && [...rows].every((r) => cEls.filter((c) => r.contains(c)).length === 1))
+    const res = [...lists]
+      .filter(([, rows]) => rows.size >= 2 && [...rows].every((r) => cEls.filter((c) => deepContains(r, c)).length === 1))
       .map(([list, rows]) => ({ list, rows: [...rows] }));
+    return { cEls, lists: res };
   }
 
   // Daftar hasil pencarian = daftar paling kiri (panel kanan = produk yang sudah di-tag)
-  function findResultList(dlg) {
-    const lists = findLists(dlg);
-    if (!lists.length) return null;
+  function findResultList() {
+    const { cEls, lists } = findLists();
     lists.sort((a, b) => a.list.getBoundingClientRect().left - b.list.getBoundingClientRect().left);
-    return lists[0];
+    return { cEls, found: lists[0] || null, lists };
   }
 
   function parseRow(row) {
-    const t = row.innerText || row.textContent || "";
+    const t = deepText(row);
     let pct = 0;
     for (const line of t.split("\n")) {
       if (!COMM_RE.test(line)) continue;
@@ -102,14 +122,14 @@
 
   // ---------- gaya ----------
   const CSS = `
-  .sg-ytshop-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;margin:6px 0;border-radius:10px;background:rgba(124,58,237,.14);border:1px solid rgba(124,58,237,.45);font:500 12px/1.3 Roboto,system-ui,sans-serif;color:inherit}
+  .sg-ytshop-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;margin:6px 0;border-radius:10px;background:rgba(124,58,237,.18);border:1px solid rgba(124,58,237,.6);font:500 12px/1.3 Roboto,system-ui,sans-serif;color:#fff;box-sizing:border-box;width:100%;flex:0 0 auto}
   .sg-ytshop-bar b{font-weight:700;margin-right:2px}
-  .sg-ytshop-bar button{all:unset;cursor:pointer;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);font:600 12px Roboto,system-ui,sans-serif}
-  .sg-ytshop-bar button:hover{background:rgba(124,58,237,.35)}
-  .sg-ytshop-bar button.on{background:#7c3aed;border-color:#7c3aed;color:#fff}
+  .sg-ytshop-bar button{all:unset;cursor:pointer;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);font:600 12px Roboto,system-ui,sans-serif;color:#fff}
+  .sg-ytshop-bar button:hover{background:rgba(124,58,237,.45)}
+  .sg-ytshop-bar button.on{background:#7c3aed;border-color:#7c3aed}
   .sg-ytshop-bar button:disabled{opacity:.5;cursor:wait}
   .sg-ytshop-bar label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
-  .sg-ytshop-bar .sg-info{opacity:.8;margin-left:auto}
+  .sg-ytshop-bar .sg-info{opacity:.85;margin-left:auto}
   [data-sg-rank]{position:relative}
   [data-sg-rank]::after{content:attr(data-sg-rank);position:absolute;top:4px;left:4px;z-index:3;pointer-events:none;background:#7c3aed;color:#fff;font:700 11px/1 Roboto,system-ui,sans-serif;padding:3px 6px;border-radius:999px;box-shadow:0 1px 4px rgba(0,0,0,.4)}
   [data-sg-top]{box-shadow:inset 3px 0 0 #a78bfa}
@@ -118,25 +138,28 @@
   function ensureStyle(node) {
     const root = node.getRootNode();
     const host = root instanceof ShadowRoot ? root : document.head;
-    if (host.querySelector && host.querySelector("style[data-sg-ytshop]")) return;
+    if (host.querySelector("style[data-sg-ytshop]")) return;
     const st = document.createElement("style");
-    st.dataset.sgYtshop = "1";
+    st.setAttribute("data-sg-ytshop", "1");
     st.textContent = CSS;
     host.appendChild(st);
   }
 
-  function scrollerOf(el, stop) {
-    for (let n = el; n && n !== stop.parentElement; n = n.parentElement) {
+  function scrollerOf(el) {
+    for (let n = el, i = 0; n && n !== document.body && i < 12; n = parentOf(n), i++) {
       const oy = getComputedStyle(n).overflowY;
       if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 5) return n;
     }
     return null;
   }
 
-  // ---------- toolbar di dalam dialog ----------
-  let bar = null;
-  function ensureBar(dlg, list) {
-    if (bar && bar.isConnected && dlg.contains(bar)) return bar;
+  // ---------- toolbar di atas daftar produk ----------
+  function ensureBar(list) {
+    if (bar && bar.isConnected) {
+      const p = parentOf(bar);
+      if (p && deepContains(p, list)) return bar;
+      bar.remove();
+    }
     bar = document.createElement("div");
     bar.className = "sg-ytshop-bar";
     bar.innerHTML = `
@@ -147,20 +170,19 @@
       <label title="Sembunyikan produk yang stoknya habis"><input type="checkbox" data-oos> Sembunyikan stok habis</label>
       <button data-loadall title="Gulir otomatis sampai semua hasil termuat, lalu urutkan">⤓ Muat semua</button>
       <span class="sg-info"></span>`;
-    // jangan sampai klik di toolbar memicu handler YouTube (mis. menutup dialog)
-    for (const ev of ["click", "mousedown", "mouseup", "keydown", "keyup", "pointerdown"]) {
+    for (const ev of ["click", "mousedown", "mouseup", "keydown", "keyup", "pointerdown", "pointerup"]) {
       bar.addEventListener(ev, (e) => e.stopPropagation());
     }
     bar.querySelectorAll("[data-mode]").forEach((b) => {
-      b.addEventListener("click", () => { cfg.mode = b.dataset.mode; save(); apply(); });
+      b.addEventListener("click", () => { cfg.mode = b.dataset.mode; save(); apply(true); });
     });
     const oos = bar.querySelector("[data-oos]");
-    oos.addEventListener("change", () => { cfg.hideOOS = oos.checked; save(); apply(); });
+    oos.addEventListener("change", () => { cfg.hideOOS = oos.checked; save(); apply(true); });
     bar.querySelector("[data-loadall]").addEventListener("click", (e) => loadAll(e.currentTarget));
 
-    const scroller = scrollerOf(list, dlg);
-    const anchor = scroller && scroller !== dlg ? scroller : list;
-    anchor.parentElement.insertBefore(bar, anchor);
+    const scroller = scrollerOf(list);
+    const anchor = scroller || list;
+    if (anchor.parentNode) anchor.parentNode.insertBefore(bar, anchor);
     ensureStyle(bar);
     return bar;
   }
@@ -173,7 +195,7 @@
   }
 
   // ---------- urutkan ----------
-  function clearRow(r) {
+  function clearEl(r) {
     r.style.removeProperty("order");
     r.removeAttribute("data-sg-rank");
     r.removeAttribute("data-sg-top");
@@ -182,10 +204,7 @@
   }
 
   function restore(list) {
-    for (const ch of list.children) {
-      if (ch.classList.contains("sg-ytshop-bar")) continue;
-      clearRow(ch);
-    }
+    for (const ch of list.children) if (!ch.classList.contains("sg-ytshop-bar")) clearEl(ch);
     if (list.dataset.sgFlex) {
       list.style.removeProperty("display");
       list.style.removeProperty("flex-direction");
@@ -193,23 +212,28 @@
     }
   }
 
-  function apply() {
-    if (busy) return;
-    const dlg = findDialog();
-    if (!dlg) return;
-    const found = findResultList(dlg);
-    if (!found) return;
+  function apply(force = false) {
+    if (busy) return null;
+    const { found, cEls } = findResultList();
+    if (!found) {
+      if (bar && !cEls.length) { bar.remove(); bar = null; lastSig = ""; }
+      return null;
+    }
     const { list, rows } = found;
-    ensureBar(dlg, list);
-
     const items = rows.map((row, i) => ({ row, i, ...parseRow(row) }));
+
+    // jangan kerjakan ulang kalau tidak ada yang berubah (cek berkala tiap 1,5 detik)
+    const sig = cfg.mode + cfg.hideOOS + items.map((x) => x.pct + ":" + x.price).join(",") + !!(bar && bar.isConnected);
+    if (!force && sig === lastSig) return found;
+
+    ensureBar(list);
+    lastSig = cfg.mode + cfg.hideOOS + items.map((x) => x.pct + ":" + x.price).join(",") + true;
     const best = items.reduce((m, x) => (!x.oos && x.pct > m ? x.pct : m), 0);
     const info = `${items.length} produk · tertinggi ${fmtPct(best)}`;
 
-    if (cfg.mode === "off" && !cfg.hideOOS) { restore(list); updateBar(info); return; }
+    if (cfg.mode === "off" && !cfg.hideOOS) { restore(list); updateBar(info); return found; }
 
-    const cs = getComputedStyle(list);
-    if (cfg.mode !== "off" && cs.display !== "flex" && cs.display !== "grid" && cs.display !== "inline-flex") {
+    if (cfg.mode !== "off" && !/flex|grid/.test(getComputedStyle(list).display)) {
       list.style.setProperty("display", "flex");
       list.style.setProperty("flex-direction", "column");
       list.dataset.sgFlex = "1";
@@ -218,11 +242,8 @@
     const sorted = [...items];
     if (cfg.mode !== "off") {
       const key = cfg.mode === "rp" ? "rp" : "pct";
-      sorted.sort((a, b) =>
-        (a.oos - b.oos) ||               // stok habis selalu di bawah
-        (b[key] - a[key]) ||
-        (b[key === "pct" ? "rp" : "pct"] - a[key === "pct" ? "rp" : "pct"]) ||
-        (a.i - b.i));
+      const alt = key === "pct" ? "rp" : "pct";
+      sorted.sort((a, b) => (a.oos - b.oos) || (b[key] - a[key]) || (b[alt] - a[alt]) || (a.i - b.i));
     }
 
     // elemen non-produk (judul, loader "muat lagi") tetap di posisi awal/akhir
@@ -230,8 +251,9 @@
     let seenRow = false;
     for (const ch of list.children) {
       if (rowSet.has(ch)) { seenRow = true; continue; }
+      if (ch.classList.contains("sg-ytshop-bar")) continue;
       if (cfg.mode !== "off") ch.style.setProperty("order", seenRow ? "99999" : "-1");
-      else if (!ch.classList.contains("sg-ytshop-bar")) ch.style.removeProperty("order");
+      else ch.style.removeProperty("order");
     }
 
     sorted.forEach((it, idx) => {
@@ -258,19 +280,19 @@
     ensureStyle(list);
     const hidden = cfg.hideOOS ? items.filter((x) => x.oos).length : 0;
     updateBar(info + (hidden ? ` · ${hidden} stok habis disembunyikan` : ""));
+    return found;
   }
 
   // Gulir daftar sampai tidak ada hasil baru (YouTube memuat hasil bertahap)
   async function loadAll(btn) {
-    const dlg = findDialog();
-    const found = dlg && findResultList(dlg);
+    const { found } = findResultList();
     if (!found) return;
-    const scroller = scrollerOf(found.list, dlg);
+    const scroller = scrollerOf(found.list);
     if (!scroller) { updateBar("Semua hasil sudah termuat."); return; }
-    btn.disabled = true;
+    if (btn) btn.disabled = true;
     let prev = -1, same = 0;
     for (let i = 0; i < 20; i++) {
-      const cur = (findResultList(dlg) || found).rows.length;
+      const cur = (findResultList().found || found).rows.length;
       updateBar(`Memuat... ${cur} produk`);
       if (cur === prev) { if (++same >= 2) break; } else same = 0;
       prev = cur;
@@ -280,32 +302,49 @@
       await sleep(1200);
     }
     scroller.scrollTop = 0;
-    btn.disabled = false;
-    apply();
+    if (btn) btn.disabled = false;
+    apply(true);
+  }
+
+  // Laporan untuk tombol di panel samping
+  function debug() {
+    const { cEls, lists, found } = findResultList();
+    return {
+      frame: location.href.split("?")[0],
+      commissionTexts: cEls.length,
+      lists: lists.map((l) => l.rows.length),
+      products: found ? found.rows.length : 0,
+      bar: !!(bar && bar.isConnected),
+      sample: cEls.slice(0, 3).map((e) => (e.textContent || "").trim().slice(0, 60))
+    };
   }
 
   // ---------- simpan pilihan & pantau perubahan ----------
   function save() { try { chrome.storage.local.set({ [STORE_KEY]: { ...cfg } }); } catch {} }
-
-  function schedule() {
-    clearTimeout(timer);
-    timer = setTimeout(apply, 350);
-  }
+  function schedule() { clearTimeout(timer); timer = setTimeout(() => apply(), 350); }
 
   try {
-    chrome.storage.local.get(STORE_KEY, (r) => {
-      Object.assign(cfg, r?.[STORE_KEY] || {});
-      schedule();
-    });
+    chrome.storage.local.get(STORE_KEY, (r) => { Object.assign(cfg, (r && r[STORE_KEY]) || {}); schedule(); });
   } catch {}
 
-  // Hanya perubahan struktur (childList) yang dipantau; perubahan style dari skrip ini tidak memicu ulang.
   new MutationObserver((muts) => {
     for (const m of muts) {
-      const own = [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType === 1 && n.classList?.contains("sg-ytshop-bar"));
+      const own = [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType === 1 && n.classList &&
+        (n.classList.contains("sg-ytshop-bar") || n.hasAttribute("data-sg-ytshop")));
       if (!own) { schedule(); return; }
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
 
-  window.__SG_YTSHOP_APPLY = apply;
+  // Perubahan di dalam shadow DOM tidak terlihat oleh MutationObserver, jadi cek berkala juga
+  setInterval(() => { if (document.visibilityState === "visible") apply(); }, 1500);
+
+  window.__SG_YTSHOP = {
+    apply: (mode) => {
+      if (mode) { cfg.mode = mode; save(); }
+      apply(true);
+      return debug();
+    },
+    debug,
+    loadAll: () => loadAll(bar && bar.querySelector("[data-loadall]"))
+  };
 })();

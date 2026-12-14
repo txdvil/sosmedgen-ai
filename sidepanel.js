@@ -51,6 +51,7 @@ async function applyPlatformDefaults() {
   $("tagCount").disabled = !p.fields.tags;
   $("fTags").hidden = !p.fields.tags;
   $("btnFill").textContent = `⚡ Isi Otomatis ke ${p.label}`;
+  $("btnSortCommission").hidden = curPlatform() !== "youtube";
   updateCounters();
 }
 
@@ -262,6 +263,34 @@ async function readFromPage() {
   } catch (e) { setStatus(e.message, "err"); }
 }
 
+// ---------- YouTube Shopping: urutkan komisi ----------
+async function doSortCommission() {
+  try {
+    await refreshTab();
+    if (!/^https:\/\/(studio|www)\.youtube\.com\//.test(state.tabUrl)) {
+      setStatus("Buka YouTube Studio dan dialog Tag products dulu.", "warn");
+      return;
+    }
+    await chrome.scripting.executeScript({ target: { tabId: state.tabId, allFrames: true }, files: ["yt-shopping.js"] });
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: state.tabId, allFrames: true },
+      func: () => (window.__SG_YTSHOP ? window.__SG_YTSHOP.apply("pct") : null)
+    });
+    const reps = res.map((r) => r.result).filter(Boolean);
+    const hit = reps.find((r) => r.products > 0);
+    if (hit) {
+      setStatus(`Diurutkan: ${hit.products} produk, komisi tertinggi di atas. Bar 💰 di atas daftar produk bisa dipakai untuk ganti ke "Rp tertinggi", sembunyikan stok habis, atau muat semua.`, "ok");
+    } else {
+      const lines = reps.map((r) => `${r.frame} · teks komisi: ${r.commissionTexts} · daftar: [${r.lists.join(", ")}]${r.sample.length ? " · contoh: " + r.sample.join(" / ") : ""}`);
+      const text = `Daftar produk tidak dikenali (v${chrome.runtime.getManifest().version}).\nPastikan dialog Tag products terbuka dan hasil pencarian sudah tampil.\n` + lines.join("\n");
+      try { await navigator.clipboard.writeText(text); } catch {}
+      setStatus(text + "\n(Laporan ini sudah disalin ke clipboard)", "warn");
+    }
+  } catch (e) {
+    setStatus("Gagal: " + e.message + "\nCoba muat ulang (F5) halaman YouTube Studio.", "err");
+  }
+}
+
 // ---------- diagnosa kolom ----------
 async function doDiagnose() {
   const platform = curPlatform();
@@ -376,6 +405,7 @@ async function init() {
   $("btnFill").onclick = doFill;
   $("btnCopyAll").onclick = copyAll;
   $("btnDiagnose").onclick = doDiagnose;
+  $("btnSortCommission").onclick = doSortCommission;
   $("btnSettings").onclick = () => chrome.runtime.openOptionsPage();
   $("btnReadPage").onclick = readFromPage;
   $("btnClearHistory").onclick = async () => { await chrome.storage.local.set({ history: [] }); renderHistory(); };
