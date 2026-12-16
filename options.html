@@ -20,6 +20,11 @@
         <button id="btnShowKey" type="button">👁</button>
       </div>
       <div class="small muted">Dapatkan API key: <a id="keyLink" href="#" target="_blank" rel="noopener"></a></div>
+      <div id="classaiBox">
+        <label for="classaiBase">Base URL router</label>
+        <input id="classaiBase" type="url" placeholder="https://router.classai.id" />
+        <div class="small muted">Classai Router memakai format Claude (Anthropic Messages). Pakai API key dan nama model dari dashboard Classai. Router lain yang mendukung <code>/v1/messages</code> juga bisa; alamat selain Classai akan meminta izin akses sekali.</div>
+      </div>
       <ol class="steps" id="geminiSteps">
         <li>Buka link di atas, login dengan akun Google.</li>
         <li>Klik <b>Create API key</b>, salin kuncinya.</li>

@@ -10,6 +10,8 @@ function showProvider() {
   $("keyLink").href = info.keyUrl;
   $("keyLink").textContent = info.keyUrl;
   $("geminiSteps").style.display = p === "gemini" ? "" : "none";
+  $("classaiBox").style.display = p === "classai" ? "" : "none";
+  $("classaiBase").value = settings.classaiBase || "https://router.classai.id";
   $("modelHint").textContent = p === "gemini"
     ? "Gemini punya kuota gratis. Jika muncul error 404 model, klik 'Muat daftar model' lalu pilih yang tersedia."
     : "Klik 'Muat daftar model' untuk melihat model yang tersedia untuk API key kamu.";
@@ -21,6 +23,7 @@ function collect() {
   settings.provider = p;
   settings.apiKeys[p] = $("apiKey").value.trim();
   settings.models[p] = $("model").value.trim();
+  if (p === "classai") settings.classaiBase = $("classaiBase").value.trim() || "https://router.classai.id";
   settings.temperature = +$("temperature").value;
   settings.brand = $("brand").value.trim();
   settings.cta = $("cta").value.trim();
@@ -29,8 +32,24 @@ function collect() {
   settings.appendHashtagsToCaption = $("appendHashtags").checked;
 }
 
+// Router selain Classai: minta izin akses ke alamatnya (harus dari klik pengguna).
+async function ensureRouterPermission() {
+  if (settings.provider !== "classai") return true;
+  let origin;
+  try { origin = new URL(classaiBase(settings)).origin; } catch (e) { throw new Error("Base URL router tidak valid."); }
+  if (origin === "https://router.classai.id") return true;
+  const pattern = origin + "/*";
+  if (await chrome.permissions.contains({ origins: [pattern] })) return true;
+  return chrome.permissions.request({ origins: [pattern] });
+}
+
 async function save() {
   collect();
+  try {
+    if (!(await ensureRouterPermission())) {
+      $("saved").textContent = "⚠ Izin akses ke router ditolak — AI tidak bisa dihubungi.";
+    }
+  } catch (e) { $("saved").textContent = "❌ " + e.message; return; }
   await chrome.storage.local.set({ settings });
   $("saved").textContent = "✓ Tersimpan";
   setTimeout(() => ($("saved").textContent = ""), 2500);
@@ -62,7 +81,8 @@ async function init() {
   $("btnModels").onclick = async () => {
     $("modelHint").textContent = "Memuat...";
     try {
-      const list = await listModels($("provider").value, $("apiKey").value.trim());
+      collect();
+      const list = await listModels($("provider").value, $("apiKey").value.trim(), settings);
       $("modelList").innerHTML = list.map((m) => `<option value="${m}"></option>`).join("");
       $("modelHint").textContent = `${list.length} model ditemukan. Klik kolom Model untuk memilih.`;
       $("model").focus();

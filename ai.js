@@ -1,14 +1,16 @@
-// Pemanggil AI: Gemini, OpenAI, Claude (Anthropic), OpenRouter
+// Pemanggil AI: Gemini, OpenAI, Claude (Anthropic), Classai Router (Claude lewat router), OpenRouter
 const PROVIDERS = {
   gemini: { label: "Google Gemini", defaultModel: "gemini-3.5-flash", keyUrl: "https://aistudio.google.com/apikey" },
   openai: { label: "OpenAI (ChatGPT)", defaultModel: "gpt-5-mini", keyUrl: "https://platform.openai.com/api-keys" },
   anthropic: { label: "Anthropic (Claude)", defaultModel: "claude-haiku-5-5", keyUrl: "https://console.anthropic.com/settings/keys" },
+  classai: { label: "Classai Router (Claude)", defaultModel: "claude-haiku-5.5", keyUrl: "https://router.classai.id" },
   openrouter: { label: "OpenRouter (banyak model)", defaultModel: "google/gemini-3.5-flash", keyUrl: "https://openrouter.ai/keys" }
 };
 
 const DEFAULT_SETTINGS = {
   provider: "gemini",
-  apiKeys: { gemini: "", openai: "", anthropic: "", openrouter: "" },
+  apiKeys: { gemini: "", openai: "", anthropic: "", classai: "", openrouter: "" },
+  classaiBase: "https://router.classai.id",
   models: {},
   language: "id",
   tone: "santai",
@@ -25,6 +27,12 @@ async function getSettings() {
   s.apiKeys = { ...DEFAULT_SETTINGS.apiKeys, ...(s.apiKeys || {}) };
   s.models = { ...(s.models || {}) };
   return s;
+}
+
+// Base URL router format Anthropic Messages (tanpa /v1 di ujung). Kosong = Classai.
+function classaiBase(s) {
+  const u = String(s.classaiBase || "").trim().replace(/\/+$/, "").replace(/\/v1(\/messages)?$/i, "");
+  return u || "https://router.classai.id";
 }
 
 function modelFor(s, provider = s.provider) {
@@ -162,15 +170,18 @@ async function callAIOnce(prompt, s, useTemp) {
     return out;
   }
 
-  if (provider === "anthropic") {
-    const data = await httpJson("https://api.anthropic.com/v1/messages", {
+  if (provider === "anthropic" || provider === "classai") {
+    const viaRouter = provider === "classai";
+    const headers = {
+      "Content-Type": "application/json",
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true"
+    };
+    if (viaRouter) headers.Authorization = `Bearer ${key}`; // sebagian router membaca kunci dari sini
+    const data = await httpJson(viaRouter ? `${classaiBase(s)}/v1/messages` : "https://api.anthropic.com/v1/messages", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": key,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true"
-      },
+      headers,
       body: JSON.stringify({
         model,
         max_tokens: 8000,
@@ -178,7 +189,8 @@ async function callAIOnce(prompt, s, useTemp) {
         messages: [{ role: "user", content: prompt }]
       })
     });
-    const text = (data?.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+    // Sebagian router membalas format OpenAI (choices[0].message.content).
+    const text = (data?.content || []).filter((c) => c.type === "text").map((c) => c.text).join("") || data?.choices?.[0]?.message?.content || "";
     if (!text.trim()) {
       if (data?.stop_reason === "max_tokens") throw new Error("Jawaban AI terpotong (terlalu panjang). Kurangi jumlah tag/hashtag lalu coba lagi.");
       if (data?.stop_reason === "refusal") throw new Error("AI menolak permintaan ini. Coba ubah kata kunci.");
@@ -203,7 +215,7 @@ async function generateMetadata(opts) {
 }
 
 // Ambil daftar model dari provider (supaya tidak tergantung nama model yang sudah usang)
-async function listModels(provider, key) {
+async function listModels(provider, key, s = {}) {
   if (!key) throw new Error("Isi API key dulu.");
   if (provider === "gemini") {
     const data = await httpJson("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
@@ -225,6 +237,12 @@ async function listModels(provider, key) {
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" }
     });
     return (data.data || []).map((m) => m.id);
+  }
+  if (provider === "classai") {
+    const data = await httpJson(`${classaiBase(s)}/v1/models`, {
+      headers: { "x-api-key": key, Authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01" }
+    });
+    return (data.data || data.models || []).map((m) => m.id || m.name || m).filter((m) => typeof m === "string").sort();
   }
   if (provider === "openrouter") {
     const data = await httpJson("https://openrouter.ai/api/v1/models", {});

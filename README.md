@@ -50,6 +50,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 - API key hanya tersimpan di `chrome.storage.local` browser ini dan dikirim langsung ke provider AI.
 
 ## Changelog
+- **1.2.0** — Provider baru **Classai Router (Claude)**: pakai API key dan model dari Classai (format Claude/Anthropic Messages), Base URL bisa diganti untuk router lain yang kompatibel (izin akses diminta sekali); daftar model bisa dimuat dari router
 - **1.1.1** — Deteksi Tag products menembus shadow DOM dan tidak lagi bergantung pada elemen dialog; tombol cadangan "💰 Urutkan komisi tertinggi" di panel samping (memberi laporan bila gagal); perbaikan produk stok habis yang tersembunyi
 - **1.1.0** — Urutkan komisi tertinggi di dialog Tag products YouTube; tombol 🔍 Cek kolom; selector dipusatkan di `SEL`; tag YouTube otomatis diisi satu per satu jika gabungan koma gagal
 - **1.0.2** — Batas jumlah tag/hashtag, batas token jawaban dinaikkan, pesan error lebih jelas
