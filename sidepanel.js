@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { tabId: null, tabUrl: "", result: null, variant: 0, manualPlatform: false };
+const state = { tabId: null, tabUrl: "", result: null, variant: 0, manualPlatform: false, multi: null, sub: null, postizHost: "" };
 
 // ---------- util UI ----------
 function setStatus(msg, type = "") {
@@ -11,7 +11,13 @@ function setStatus(msg, type = "") {
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 const curPlatform = () => $("platform").value;
-const P = () => PLATFORMS[curPlatform()] || PLATFORMS.general;
+const isPostiz = () => curPlatform() === "postiz";
+// Platform efektif: di mode Postiz = sub-platform yang sedang dibuka (YouTube/FB/IG/Threads)
+const P = () => (isPostiz() && state.sub ? PLATFORMS[state.sub] : PLATFORMS[curPlatform()] || PLATFORMS.general);
+function fieldsNow() {
+  if (isPostiz()) return { title: state.sub === "youtube", caption: true, tags: state.sub === "youtube" };
+  return P().fields;
+}
 
 function hashtagsText() { return $("outHashtags").value.trim(); }
 function tagsList() { return $("outTags").value.split(",").map((t) => t.trim()).filter(Boolean); }
@@ -48,9 +54,14 @@ async function applyPlatformDefaults() {
   const c = prefs.counts?.[curPlatform()] || {};
   $("hashtagCount").value = c.h ?? p.defaultHashtags;
   $("tagCount").value = c.t ?? p.defaultTags;
-  $("tagCount").disabled = !p.fields.tags;
-  $("fTags").hidden = !p.fields.tags;
-  $("btnFill").textContent = `⚡ Isi Otomatis ke ${p.label}`;
+  const f = fieldsNow();
+  $("tagCount").disabled = !f.tags;
+  $("fTags").hidden = !f.tags;
+  $("fTitle").hidden = !f.title;
+  $("hashtagCount").parentElement.hidden = isPostiz();
+  $("tagCount").parentElement.hidden = isPostiz();
+  $("subTabs").hidden = !isPostiz() || !state.multi;
+  $("btnFill").textContent = isPostiz() ? "⚡ Isi semua channel di Postiz" : `⚡ Isi Otomatis ke ${p.label}`;
   $("btnSortCommission").hidden = curPlatform() !== "youtube";
   updateCounters();
 }
@@ -61,7 +72,7 @@ async function refreshTab() {
     if (!tab) return;
     state.tabId = tab.id;
     state.tabUrl = tab.url || "";
-    const det = detectPlatform(state.tabUrl);
+    const det = detectPlatform(state.tabUrl, state.postizHost);
     $("detected").textContent = det === "general" ? "tidak terdeteksi" : `terdeteksi: ${PLATFORMS[det].label}`;
     if (!state.manualPlatform && det !== "general" && curPlatform() !== det) {
       $("platform").value = det;
@@ -102,6 +113,7 @@ async function doGenerate(isRegen = false) {
   const fixedH = clamp("hashtagCount", 30);
   const fixedT = clamp("tagCount", 40);
   state.variant = isRegen ? state.variant + 1 : 0;
+  if (isPostiz()) return doGeneratePostiz(keyword);
   const btns = [$("btnGenerate"), $("btnRegen")];
   btns.forEach((b) => (b.disabled = true));
   setStatus(`Sedang membuat untuk ${P().label}...`, "load");
@@ -128,7 +140,7 @@ async function doGenerate(isRegen = false) {
   }
 }
 
-function renderResult(r) {
+function renderResult(r, { scroll = true } = {}) {
   state.result = r;
   $("results").hidden = false;
   $("outTitle").value = r.title || "";
@@ -152,7 +164,157 @@ function renderResult(r) {
   });
   updateCounters();
   if (typeof shpMatch === "function") shpMatch();
-  $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (scroll) $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ---------- Mode Postiz: satu hasil per channel ----------
+const SUB_LABEL = { youtube: "▶️ YouTube", facebook: "📘 Facebook", instagram: "📸 Instagram", threads: "🧵 Threads" };
+
+function saveSub() {
+  if (!isPostiz() || !state.multi || !state.sub || !state.multi[state.sub]) return;
+  const cur = state.multi[state.sub];
+  cur.title = $("outTitle").value;
+  cur.caption = $("outCaption").value;
+  cur.hashtags = hashtagsText() ? hashtagsText().split(/\s+/) : [];
+  cur.tags = tagsList();
+}
+
+function renderSubTabs() {
+  const box = $("subTabs");
+  box.innerHTML = "";
+  for (const key of Object.keys(state.multi || {})) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = SUB_LABEL[key] || key;
+    b.className = key === state.sub ? "on" : "";
+    b.onclick = () => showSub(key);
+    box.appendChild(b);
+  }
+  box.hidden = !isPostiz() || !state.multi;
+}
+
+async function showSub(key) {
+  saveSub();
+  state.sub = key;
+  renderSubTabs();
+  renderResult(state.multi[key], { scroll: false });
+  await applyPlatformDefaults();
+}
+
+function captionFor(key) {
+  const r = state.multi[key];
+  const cap = (r.caption || "").trim();
+  const h = (r.hashtags || []).join(" ").trim();
+  if ($("appendHashtags").checked && h && !cap.includes(h)) return cap + "\n\n" + h;
+  return cap;
+}
+
+async function postizChannelKeys() {
+  try {
+    await refreshTab();
+    await inject();
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: state.tabId, allFrames: true },
+      func: () => (window.__SG && window.__SG.postizChannels ? window.__SG.postizChannels() : [])
+    });
+    const keys = [];
+    for (const r of res) for (const c of r.result || []) if (c.key && !keys.includes(c.key)) keys.push(c.key);
+    return keys;
+  } catch { return []; }
+}
+
+async function doGeneratePostiz(keyword) {
+  const btns = [$("btnGenerate"), $("btnRegen")];
+  btns.forEach((b) => (b.disabled = true));
+  await savePrefs();
+  let keys = await postizChannelKeys();
+  const fromPage = keys.length > 0;
+  if (!keys.length) keys = PLATFORMS.postiz.subs.slice();
+  setStatus(`Sedang membuat untuk ${keys.map((k) => PLATFORMS[k].label).join(", ")}...`, "load");
+  const { prefs = {} } = await chrome.storage.local.get("prefs");
+  try {
+    const out = await Promise.allSettled(keys.map((k) => {
+      const c = prefs.counts?.[k] || {};
+      return generateMetadata({
+        keyword,
+        context: $("context").value.trim(),
+        platform: k,
+        tone: $("tone").value,
+        language: $("language").value,
+        hashtagCount: Math.min(30, c.h ?? PLATFORMS[k].defaultHashtags),
+        tagCount: k === "youtube" ? 3 : 0, // Postiz hanya menerima 3 tag YouTube
+        variant: state.variant
+      });
+    }));
+    const multi = {};
+    const errs = [];
+    out.forEach((r, i) => {
+      if (r.status === "fulfilled") multi[keys[i]] = r.value;
+      else errs.push(`${PLATFORMS[keys[i]].label}: ${r.reason?.message || r.reason}`);
+    });
+    if (!Object.keys(multi).length) throw new Error(errs.join("\n"));
+    state.multi = multi;
+    state.sub = Object.keys(multi)[0];
+    renderSubTabs();
+    renderResult(multi[state.sub]);
+    await applyPlatformDefaults();
+    for (const [k, r] of Object.entries(multi)) await addHistory(keyword, r, k);
+    setStatus((fromPage ? "" : "Channel di Postiz belum terbaca, jadi dibuat untuk keempatnya.\n") +
+      (errs.length ? "Sebagian gagal:\n" + errs.join("\n") + "\n" : "") +
+      "Selesai! Cek tiap tab channel di atas hasil, lalu klik ⚡ Isi semua channel di Postiz.", errs.length || !fromPage ? "warn" : "ok");
+  } catch (e) {
+    setStatus(e.message || String(e), "err");
+  } finally {
+    btns.forEach((b) => (b.disabled = false));
+  }
+}
+
+async function doFillPostiz() {
+  if (!state.multi) { setStatus("Klik ✨ Generate dulu.", "err"); return; }
+  saveSub();
+  const items = {};
+  for (const k of Object.keys(state.multi)) {
+    items[k] = {
+      caption: captionFor(k),
+      title: k === "youtube" ? (state.multi[k].title || "").trim() : "",
+      tags: k === "youtube" ? (state.multi[k].tags || []) : []
+    };
+  }
+  const globalKey = items.facebook ? "facebook" : Object.keys(items)[0];
+  const data = { global: items[globalKey].caption, items };
+  $("btnFill").disabled = true;
+  setStatus("Mengisi Postiz per channel... jangan klik halaman dulu.", "load");
+  try {
+    await refreshTab();
+    await inject();
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: state.tabId, allFrames: true },
+      func: (d) => (window.__SG && window.__SG.fillPostiz ? window.__SG.fillPostiz(d) : null),
+      args: [data]
+    });
+    const hit = res.map((r) => r.result).find((r) => r && !r.error);
+    if (!hit) {
+      setStatus("Channel Postiz tidak ditemukan. Buka jendela Create Post di Postiz dan pilih channel (YouTube/FB/IG/Threads) dulu.", "err");
+      return;
+    }
+    const lines = [];
+    let bad = 0;
+    for (const [ident, r] of Object.entries(hit.results)) {
+      if (ident === "global") continue;
+      if (r.skipped) { lines.push(`– ${ident}: dilewati (belum didukung)`); continue; }
+      const parts = [`caption ${r.caption ? "✅" : "❌"}`];
+      if ("title" in r) parts.push(`judul ${r.title ? "✅" : "❌"}`);
+      if ("tags" in r) parts.push(`tag ${r.tags ? "✅" : "❌"}`);
+      if (!r.caption || r.title === false || r.tags === false) bad++;
+      lines.push(`${ident}: ${parts.join(" · ")}`);
+    }
+    const note = items.youtube?.tags?.length > 3 ? "\nCatatan: Postiz hanya menerima 3 tag YouTube, jadi 3 tag pertama yang dipakai." : "";
+    setStatus(`${bad ? "Sebagian kolom gagal" : "Semua channel terisi"}:\n${lines.join("\n")}${note}\nPeriksa preview tiap channel sebelum posting.`, bad ? "warn" : "ok");
+  } catch (e) {
+    setStatus(e.message || String(e), "err");
+  } finally {
+    $("btnFill").disabled = false;
+  }
 }
 
 // ---------- isi ke halaman ----------
@@ -169,6 +331,7 @@ async function inject() {
 }
 
 async function doFill() {
+  if (isPostiz()) return doFillPostiz();
   const platform = curPlatform();
   const p = P();
   const data = {
@@ -414,6 +577,19 @@ async function shpAppend() {
     $("results").hidden = false;
   }
   const tpl = await shpTemplate();
+  if (isPostiz() && state.multi) {
+    saveSub();
+    const lines = list.map((it) => shopeeLine(tpl, it));
+    let n = 0;
+    for (const r of Object.values(state.multi)) {
+      const c = (r.caption || "").replace(/\s+$/, "");
+      const add = lines.filter((l) => !c.includes(l));
+      if (add.length) { r.caption = (c ? c + "\n\n" : "") + add.join("\n"); n++; }
+    }
+    renderResult(state.multi[state.sub], { scroll: false });
+    setStatus(n ? `Link Shopee ditambahkan ke caption ${n} channel.` : "Link produk itu sudah ada di semua caption.", "ok");
+    return;
+  }
   const cap = $("outCaption").value.replace(/\s+$/, "");
   const lines = list.map((it) => shopeeLine(tpl, it)).filter((l) => !cap.includes(l));
   if (!lines.length) { setStatus("Link produk itu sudah ada di caption.", "ok"); return; }
@@ -491,9 +667,9 @@ function copyAll() {
 }
 
 // ---------- riwayat ----------
-async function addHistory(keyword, result) {
+async function addHistory(keyword, result, platform = curPlatform()) {
   const { history = [] } = await chrome.storage.local.get("history");
-  history.unshift({ ts: Date.now(), platform: curPlatform(), keyword, result });
+  history.unshift({ ts: Date.now(), platform, keyword, result });
   await chrome.storage.local.set({ history: history.slice(0, 30) });
   renderHistory();
 }
@@ -543,6 +719,7 @@ async function init() {
   if (s.language && !prefs.language) $("language").value = s.language;
   if (s.tone && !prefs.tone) $("tone").value = s.tone;
 
+  try { state.postizHost = s.postizUrl ? new URL(s.postizUrl).hostname : ""; } catch { state.postizHost = ""; }
   $("platform").value = "general";
   await refreshTab();
   await applyPlatformDefaults();
@@ -550,7 +727,12 @@ async function init() {
   renderHistory();
   shpInit();
 
-  $("platform").addEventListener("change", async () => { state.manualPlatform = true; await applyPlatformDefaults(); });
+  $("platform").addEventListener("change", async () => {
+    state.manualPlatform = true;
+    if (!isPostiz()) state.sub = null;
+    else if (state.multi) { state.sub = state.sub || Object.keys(state.multi)[0]; renderSubTabs(); renderResult(state.multi[state.sub], { scroll: false }); }
+    await applyPlatformDefaults();
+  });
   $("btnGenerate").onclick = () => doGenerate(false);
   $("btnRegen").onclick = () => doGenerate(true);
   $("btnFill").onclick = doFill;
@@ -576,7 +758,11 @@ async function init() {
   chrome.tabs.onUpdated.addListener((id, info) => { if (id === state.tabId && info.url) { state.manualPlatform = false; refreshTab(); } });
   chrome.storage.onChanged.addListener((ch) => {
     if (ch.pendingKeyword?.newValue) consumePendingKeyword();
-    if (ch.settings) refreshProviderBadge();
+    if (ch.settings) {
+      refreshProviderBadge();
+      const u = ch.settings.newValue?.postizUrl;
+      try { state.postizHost = u ? new URL(u).hostname : ""; } catch { state.postizHost = ""; }
+    }
   });
 }
 

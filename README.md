@@ -30,6 +30,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 - Klik kanan teks terpilih → "Generate dengan SosmedGen AI"
 - Riwayat 30 hasil terakhir
 - **YouTube Shopping**: di dialog *Tag products* YouTube Studio muncul bar "💰 Urutkan komisi" (% tertinggi / Rp tertinggi = harga × %, sembunyikan stok habis, muat semua hasil). Pilihan tersimpan dan otomatis diterapkan di pencarian berikutnya. Jika bar tidak muncul, klik "💰 Urutkan komisi tertinggi (Tag products)" di panel samping.
+- **📮 Mode Postiz** (YouTube, Facebook Page, Instagram, Threads): isi alamat Postiz di Pengaturan → bagian 4. Di jendela *Create Post* Postiz, pilih channel, lalu **✨ Generate** membuat judul/caption/hashtag terpisah untuk tiap channel (bisa diedit per tab), dan **⚡ Isi semua channel di Postiz** mengisi editor tiap channel (mode "Edit content" per channel), judul YouTube, dan tag YouTube (maks 3, batas dari Postiz). **➕ Tambah ke caption** link Shopee masuk ke semua channel sekaligus.
 - **🛒 Link Shopee affiliate**: ambil produk dari plugin WordPress *Shopee Auto Affiliate Linker* (bisa beberapa situs), produk yang cocok dengan kata kunci/judul otomatis muncul dan dicentang, lalu **Salin terpilih** atau **Tambah ke caption** dengan format `🛒 Cek harga {nama} di Shopee: {link} #afiliasi #shopee` (format bisa diubah di Pengaturan). Hubungkan lewat Pengaturan → bagian 3 dengan kode dari WordPress: Shopee Linker → Cari Komisi → Salin kode.
 - **🔍 Cek kolom**: menampilkan kolom judul/caption/tag yang dikenali di halaman (hasil otomatis disalin, berguna untuk lapor selector yang gagal)
 
@@ -52,6 +53,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 - API key hanya tersimpan di `chrome.storage.local` browser ini dan dikirim langsung ke provider AI.
 
 ## Changelog
+- **1.4.0** — Mode Postiz: generate per channel (YouTube, FB Page, Instagram, Threads) dan isi semua channel di Create Post dengan satu klik
 - **1.3.0** — Link Shopee affiliate dari plugin Shopee Auto Affiliate Linker: produk terkait dicocokkan otomatis, salin atau tambah ke caption dengan format yang bisa diatur
 - **1.2.0** — Provider baru **Classai Router (Claude)**: pakai API key dan model dari Classai (format Claude/Anthropic Messages), Base URL bisa diganti untuk router lain yang kompatibel (izin akses diminta sekali); daftar model bisa dimuat dari router
 - **1.1.1** — Deteksi Tag products menembus shadow DOM dan tidak lagi bergantung pada elemen dialog; tombol cadangan "💰 Urutkan komisi tertinggi" di panel samping (memberi laporan bila gagal); perbaikan produk stok habis yang tersembunyi

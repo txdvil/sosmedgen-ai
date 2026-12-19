@@ -106,6 +106,19 @@ const PLATFORMS = {
 - tags: topik/kata kunci pendek untuk "tagged topics" (maks 10), tanpa #.
 - hashtags: kosongkan atau maksimal 2.`
   },
+  postiz: {
+    label: "Postiz (YT · FB · IG · Threads)",
+    icon: "📮",
+    hosts: [],
+    multi: true,
+    subs: ["youtube", "facebook", "instagram", "threads"],
+    fields: { title: true, caption: true, tags: true },
+    titleMax: 100,
+    captionMax: 5000,
+    defaultHashtags: 3,
+    defaultTags: 3,
+    rules: ""
+  },
   general: {
     label: "Umum / Lainnya",
     icon: "🌐",
@@ -123,10 +136,14 @@ const PLATFORMS = {
   }
 };
 
-function detectPlatform(url) {
+// Saluran Postiz -> aturan platform SosmedGen
+const POSTIZ_KEYS = { youtube: "youtube", facebook: "facebook", instagram: "instagram", "instagram-standalone": "instagram", threads: "threads" };
+
+function detectPlatform(url, postizHost = "") {
   if (!url) return "general";
   let host = "";
   try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return "general"; }
+  if ((postizHost && host === postizHost.replace(/^www\./, "")) || /(^|\.)postiz\./i.test(host)) return "postiz";
   for (const [key, p] of Object.entries(PLATFORMS)) {
     if (p.hosts.some((h) => host === h || host.endsWith("." + h))) return key;
   }

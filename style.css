@@ -80,3 +80,8 @@ details summary { cursor: pointer; font-weight: 600; font-size: 12.5px; margin-t
 .shp-item .shp-name { flex: 1; min-width: 0; }
 .shp-item .shp-name small { display: block; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shp-item button { padding: 4px 8px; font-size: 12px; }
+
+/* Tab channel mode Postiz */
+.sub-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sub-tabs button { padding: 5px 10px; border-radius: 999px; font-size: 12.5px; }
+.sub-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }

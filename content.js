@@ -411,5 +411,123 @@
     return bits.join(" | ");
   }
 
-  window.__SG = { fill, startPick, stopPick, readContext, diagnose };
+  // ---------- Postiz (self-hosted): isi semua channel sekaligus ----------
+  // Tab channel = gambar avatar dengan alt = identifier provider Postiz.
+  const POSTIZ_IDS = { youtube: "youtube", facebook: "facebook", instagram: "instagram", "instagram-standalone": "instagram", threads: "threads" };
+
+  function postizTabs() {
+    const out = [];
+    const seen = new Set();
+    for (const img of document.querySelectorAll("img[alt]")) {
+      const ident = (img.getAttribute("alt") || "").trim();
+      if (!(ident in POSTIZ_IDS) || !isVisible(img)) continue;
+      const tab = img.closest("div.cursor-pointer");
+      if (!tab || seen.has(tab)) continue;
+      const r = tab.getBoundingClientRect();
+      if (r.height > 64 || r.width > 200) continue; // tab channel kecil, bukan kartu/preview
+      seen.add(tab);
+      out.push({ el: tab, ident, key: POSTIZ_IDS[ident] });
+    }
+    return out;
+  }
+
+  function postizChannels() {
+    return postizTabs().map((t) => ({ ident: t.ident, key: t.key }));
+  }
+
+  function postizGlobalTab(tabs) {
+    const bar = tabs[0]?.el.parentElement;
+    const first = bar?.firstElementChild;
+    if (first && !tabs.some((t) => t.el === first) && !first.querySelector("img")) return first;
+    return null;
+  }
+
+  function visibleEditor() {
+    return [...document.querySelectorAll('.ProseMirror[contenteditable="true"]')].find(isVisible) || null;
+  }
+
+  // ID channel yang sedang aktif dibaca dari <style> milik Postiz: #social-settings [data-id="..."]
+  function postizCurrentId() {
+    for (const st of document.querySelectorAll("style")) {
+      const m = (st.textContent || "").match(/#social-settings \[data-id="([^"]+)"\]/);
+      if (m) return m[1];
+    }
+    return "";
+  }
+
+  async function setProseMirror(el, text) {
+    if (!el) return false;
+    el.scrollIntoView({ block: "center" });
+    el.focus();
+    await sleep(80);
+    selectAllIn(el);
+    await sleep(80); // biarkan ProseMirror membaca seleksi baru
+    // tempel sebagai HTML per baris supaya baris kosong (jarak paragraf) tidak hilang
+    const esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const html = text.split("\n").map((l) => `<p>${esc(l)}</p>`).join("");
+    const dt = new DataTransfer();
+    dt.setData("text/html", html);
+    dt.setData("text/plain", text);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    await sleep(300);
+    if (contains(el, text)) return true;
+    selectAllIn(el);
+    await sleep(60);
+    document.execCommand("insertText", false, text);
+    await sleep(300);
+    return contains(el, text);
+  }
+
+  async function postizYoutubeSettings(d) {
+    const id = postizCurrentId();
+    const box = (id && document.querySelector(`#social-settings [data-id="${CSS.escape(id)}"]`)) || document.querySelector("#social-settings");
+    if (!box) return { title: false, tags: false };
+    const res = { title: false, tags: false };
+    const titleEl = box.querySelector('input[name="title"]');
+    if (titleEl && d.title) { setNativeValue(titleEl, d.title); res.title = titleEl.value === d.title; }
+    const tagInput = box.querySelector("input.react-tags__combobox-input, .medium-tags input");
+    if (tagInput && d.tags?.length) {
+      const have = [...box.querySelectorAll(".react-tags__tag, [class*='react-tags__tag']")].map((x) => (x.innerText || "").trim().toLowerCase());
+      for (const t of d.tags.slice(0, 3)) { // Postiz membatasi tag YouTube maks 3
+        if (have.includes(t.toLowerCase())) continue;
+        setNativeValue(tagInput, t);
+        await sleep(200);
+        pressKey(tagInput, "ArrowDown");
+        await sleep(80);
+        pressKey(tagInput, "Enter");
+        await sleep(200);
+      }
+      const now = box.querySelectorAll(".react-tags__tag, [class*='react-tags__tag']").length;
+      res.tags = now > 0;
+    }
+    return res;
+  }
+
+  async function fillPostiz(data) {
+    const tabs = postizTabs();
+    const results = {};
+    if (!tabs.length) return { frame: location.href, error: "notabs", results };
+    const glob = postizGlobalTab(tabs);
+    if (glob && data.global) {
+      glob.click();
+      await sleep(600);
+      results.global = await setProseMirror(visibleEditor(), data.global);
+    }
+    for (const t of tabs) {
+      const d = data.items[t.key];
+      if (!d) { results[t.ident] = { skipped: true }; continue; }
+      t.el.click();
+      await sleep(700);
+      // keluar dari mode global: tombol "Edit content" (warna #D82D7E)
+      const unlock = [...document.querySelectorAll("div")].find((x) => /D82D7E/i.test(x.className || "") && isVisible(x));
+      if (unlock) { unlock.click(); await sleep(900); }
+      const r = { caption: await setProseMirror(visibleEditor(), d.caption) };
+      if (t.key === "youtube") Object.assign(r, await postizYoutubeSettings(d));
+      results[t.ident] = r;
+    }
+    if (glob) { glob.click(); await sleep(300); }
+    return { frame: location.href, results };
+  }
+
+  window.__SG = { fill, startPick, stopPick, readContext, diagnose, postizChannels, fillPostiz };
 })();

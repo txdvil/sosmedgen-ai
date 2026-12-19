@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   extraRules: "",
   appendHashtagsToCaption: true,
   shopeeTemplate: "",
+  postizUrl: "",
   temperature: 0.8
 };
 

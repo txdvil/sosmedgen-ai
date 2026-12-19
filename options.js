@@ -31,6 +31,7 @@ function collect() {
   settings.language = $("language").value;
   settings.appendHashtagsToCaption = $("appendHashtags").checked;
   settings.shopeeTemplate = $("shopeeTemplate").value.trim();
+  settings.postizUrl = $("postizUrl").value.trim().replace(/\/+$/, "");
 }
 
 // ---------- situs Shopee Linker ----------
@@ -108,6 +109,14 @@ async function ensureRouterPermission() {
 
 async function save() {
   collect();
+  // izin Postiz diminta paling awal, selagi masih dalam klik pengguna
+  if (settings.postizUrl) {
+    try {
+      const origin = new URL(settings.postizUrl).origin;
+      const ok = await chrome.permissions.request({ origins: [origin + "/*"] });
+      if (!ok) $("saved").textContent = "⚠ Izin akses Postiz ditolak — isi otomatis tidak bisa jalan.";
+    } catch { $("saved").textContent = "❌ Alamat Postiz tidak valid."; return; }
+  }
   try {
     if (!(await ensureRouterPermission())) {
       $("saved").textContent = "⚠ Izin akses ke router ditolak — AI tidak bisa dihubungi.";
@@ -130,6 +139,7 @@ async function init() {
   $("language").value = settings.language;
   $("appendHashtags").checked = settings.appendHashtagsToCaption !== false;
   $("shopeeTemplate").value = settings.shopeeTemplate || SHOPEE_DEFAULT_TEMPLATE;
+  $("postizUrl").value = settings.postizUrl || "";
   $("btnSalAdd").onclick = addSalSite;
   renderSalSites();
   showProvider();
