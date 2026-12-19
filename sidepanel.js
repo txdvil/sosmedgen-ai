@@ -151,6 +151,7 @@ function renderResult(r) {
     alt.appendChild(b);
   });
   updateCounters();
+  if (typeof shpMatch === "function") shpMatch();
   $("results").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -291,6 +292,155 @@ async function doSortCommission() {
   }
 }
 
+// ---------- Link Shopee affiliate (dari plugin WordPress) ----------
+const shp = { items: [], matches: [], picked: new Map(), unpicked: new Set(), loaded: false, timer: null };
+
+function shpText() {
+  return [$("keyword").value, $("outTitle").value, $("context").value].join(" ");
+}
+
+async function shpTemplate() {
+  const s = await getSettings();
+  return s.shopeeTemplate || SHOPEE_DEFAULT_TEMPLATE;
+}
+
+function shpRow(it, { checkable = true, addable = false } = {}) {
+  const row = document.createElement("div");
+  row.className = "shp-item";
+  const key = it.name.toLowerCase();
+  if (checkable) {
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = shp.picked.has(key);
+    cb.onchange = () => {
+      if (cb.checked) { shp.picked.set(key, it); shp.unpicked.delete(key); }
+      else { shp.picked.delete(key); shp.unpicked.add(key); }
+    };
+    row.appendChild(cb);
+  }
+  const nm = document.createElement("div");
+  nm.className = "shp-name";
+  nm.textContent = it.name;
+  const sub = document.createElement("small");
+  sub.textContent = `${it.site} · ${it.url}`;
+  nm.appendChild(sub);
+  row.appendChild(nm);
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.textContent = "📋";
+  copyBtn.title = "Salin kalimat link produk ini";
+  copyBtn.onclick = async () => copy(shopeeLine(await shpTemplate(), it), "Link " + it.name);
+  row.appendChild(copyBtn);
+  if (addable) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.textContent = "＋";
+    add.title = "Masukkan ke daftar terpilih";
+    add.onclick = () => {
+      shp.picked.set(key, it);
+      shp.unpicked.delete(key);
+      if (!shp.matches.some((m) => m.name.toLowerCase() === key)) shp.matches.push(it);
+      $("shpSearch").value = "";
+      $("shpSearchList").innerHTML = "";
+      shpRender();
+    };
+    row.appendChild(add);
+  }
+  return row;
+}
+
+function shpRender() {
+  const box = $("shpList");
+  box.innerHTML = "";
+  shp.matches.forEach((it) => box.appendChild(shpRow(it)));
+}
+
+async function shpLoad(force = false) {
+  const { salSites = [] } = await chrome.storage.local.get("salSites");
+  const st = $("shpStatus");
+  if (!salSites.length) {
+    st.textContent = "Belum terhubung ke WordPress. Buka ⚙️ Pengaturan → bagian 3, tempel kode dari Shopee Linker → Cari Komisi.";
+    shp.items = []; shp.loaded = false;
+    shpMatch();
+    return;
+  }
+  st.textContent = "Memuat produk...";
+  try {
+    const r = await loadShopeeProducts(salSites, force);
+    shp.items = r.items;
+    shp.loaded = true;
+    st.textContent = `${r.items.length} produk dari ${salSites.map((x) => x.n).join(", ")}` + (r.errors.length ? `\n⚠ ${r.errors.join("\n⚠ ")}` : "");
+  } catch (e) {
+    st.textContent = "❌ " + e.message;
+  }
+  shpMatch();
+}
+
+// Cocokkan produk dengan kata kunci/judul. Produk yang dipilih manual tetap dipertahankan.
+function shpMatch() {
+  const found = shp.loaded ? matchShopeeProducts(shpText(), shp.items) : [];
+  const manual = shp.matches.filter((m) => shp.picked.has(m.name.toLowerCase()) && !found.some((f) => f.name.toLowerCase() === m.name.toLowerCase()));
+  const keepPicked = new Map([...shp.picked].filter(([k]) => manual.some((m) => m.name.toLowerCase() === k) || found.some((f) => f.name.toLowerCase() === k)));
+  shp.picked = keepPicked;
+  // centang otomatis: semua yang namanya muncul utuh, atau minimal hasil teratas
+  // nama yang lebih pendek kalah dari nama yang lebih spesifik ("Motorola G77" vs "Motorola G77 Power")
+  const strong = found.filter((f) => f.score >= 90 && !found.some((g) => g !== f && g.score >= 90 &&
+    g.name.length > f.name.length && g.name.toLowerCase().includes(f.name.toLowerCase())));
+  (strong.length ? strong : found.slice(0, 1)).forEach((f) => { const k = f.name.toLowerCase(); if (!shp.picked.has(k) && !shp.unpicked.has(k)) shp.picked.set(k, f); });
+  shp.matches = [...found, ...manual];
+  shpRender();
+  if (shp.loaded && !shp.matches.length && $("keyword").value.trim()) {
+    $("shpList").innerHTML = '<p class="small muted">Tidak ada produk yang cocok dengan kata kunci. Cari manual di bawah.</p>';
+  }
+}
+
+function shpPickedLinesNeeded() {
+  const list = shp.matches.filter((m) => shp.picked.has(m.name.toLowerCase()));
+  if (!list.length) { setStatus("Centang dulu produk yang mau dipakai (atau cari manual).", "warn"); return null; }
+  return list;
+}
+
+async function shpCopy() {
+  const list = shpPickedLinesNeeded();
+  if (!list) return;
+  const tpl = await shpTemplate();
+  copy(list.map((it) => shopeeLine(tpl, it)).join("\n"), `${list.length} link Shopee`);
+}
+
+async function shpAppend() {
+  const list = shpPickedLinesNeeded();
+  if (!list) return;
+  if (!$("outCaption").value.trim() && $("results").hidden) {
+    $("results").hidden = false;
+  }
+  const tpl = await shpTemplate();
+  const cap = $("outCaption").value.replace(/\s+$/, "");
+  const lines = list.map((it) => shopeeLine(tpl, it)).filter((l) => !cap.includes(l));
+  if (!lines.length) { setStatus("Link produk itu sudah ada di caption.", "ok"); return; }
+  $("outCaption").value = (cap ? cap + "\n\n" : "") + lines.join("\n");
+  updateCounters();
+  setStatus(`${lines.length} link Shopee ditambahkan ke caption.`, "ok");
+}
+
+function shpInit() {
+  $("shpRefresh").onclick = () => shpLoad(true);
+  $("shpCopy").onclick = shpCopy;
+  $("shpAppend").onclick = shpAppend;
+  $("shpSearch").addEventListener("input", () => {
+    const box = $("shpSearchList");
+    box.innerHTML = "";
+    const q = $("shpSearch").value;
+    if (!q.trim()) return;
+    const res = searchShopeeProducts(q, shp.items);
+    if (!res.length) { box.innerHTML = '<p class="small muted">Tidak ditemukan.</p>'; return; }
+    res.forEach((it) => box.appendChild(shpRow(it, { checkable: false, addable: true })));
+  });
+  const later = () => { clearTimeout(shp.timer); shp.timer = setTimeout(shpMatch, 500); };
+  ["keyword", "outTitle", "context"].forEach((id) => $(id).addEventListener("input", later));
+  chrome.storage.onChanged.addListener((ch) => { if (ch.salSites) shpLoad(true); });
+  shpLoad(false);
+}
+
 // ---------- diagnosa kolom ----------
 async function doDiagnose() {
   const platform = curPlatform();
@@ -398,6 +548,7 @@ async function init() {
   await applyPlatformDefaults();
   await consumePendingKeyword();
   renderHistory();
+  shpInit();
 
   $("platform").addEventListener("change", async () => { state.manualPlatform = true; await applyPlatformDefaults(); });
   $("btnGenerate").onclick = () => doGenerate(false);

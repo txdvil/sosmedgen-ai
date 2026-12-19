@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS = {
   cta: "",
   extraRules: "",
   appendHashtagsToCaption: true,
+  shopeeTemplate: "",
   temperature: 0.8
 };
 

@@ -30,6 +30,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 - Klik kanan teks terpilih → "Generate dengan SosmedGen AI"
 - Riwayat 30 hasil terakhir
 - **YouTube Shopping**: di dialog *Tag products* YouTube Studio muncul bar "💰 Urutkan komisi" (% tertinggi / Rp tertinggi = harga × %, sembunyikan stok habis, muat semua hasil). Pilihan tersimpan dan otomatis diterapkan di pencarian berikutnya. Jika bar tidak muncul, klik "💰 Urutkan komisi tertinggi (Tag products)" di panel samping.
+- **🛒 Link Shopee affiliate**: ambil produk dari plugin WordPress *Shopee Auto Affiliate Linker* (bisa beberapa situs), produk yang cocok dengan kata kunci/judul otomatis muncul dan dicentang, lalu **Salin terpilih** atau **Tambah ke caption** dengan format `🛒 Cek harga {nama} di Shopee: {link} #afiliasi #shopee` (format bisa diubah di Pengaturan). Hubungkan lewat Pengaturan → bagian 3 dengan kode dari WordPress: Shopee Linker → Cari Komisi → Salin kode.
 - **🔍 Cek kolom**: menampilkan kolom judul/caption/tag yang dikenali di halaman (hasil otomatis disalin, berguna untuk lapor selector yang gagal)
 
 ## Struktur file
@@ -42,6 +43,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 | `ai.js` | Pemanggil API AI + prompt |
 | `platforms.js` | Aturan & deteksi tiap platform |
 | `content.js` | Disuntikkan ke halaman: pengisi kolom per platform (selector di `SEL`), diagnosa, mode pilih kolom |
+| `shopee.js` | Ambil produk dari Shopee Linker WordPress, pencocokan produk, format kalimat link |
 | `yt-shopping.js` | Otomatis aktif di studio.youtube.com: urutkan produk di dialog Tag products berdasarkan komisi |
 
 ## Catatan
@@ -50,6 +52,7 @@ Jika error "model tidak ditemukan": Pengaturan → **Muat daftar model** → pil
 - API key hanya tersimpan di `chrome.storage.local` browser ini dan dikirim langsung ke provider AI.
 
 ## Changelog
+- **1.3.0** — Link Shopee affiliate dari plugin Shopee Auto Affiliate Linker: produk terkait dicocokkan otomatis, salin atau tambah ke caption dengan format yang bisa diatur
 - **1.2.0** — Provider baru **Classai Router (Claude)**: pakai API key dan model dari Classai (format Claude/Anthropic Messages), Base URL bisa diganti untuk router lain yang kompatibel (izin akses diminta sekali); daftar model bisa dimuat dari router
 - **1.1.1** — Deteksi Tag products menembus shadow DOM dan tidak lagi bergantung pada elemen dialog; tombol cadangan "💰 Urutkan komisi tertinggi" di panel samping (memberi laporan bila gagal); perbaikan produk stok habis yang tersembunyi
 - **1.1.0** — Urutkan komisi tertinggi di dialog Tag products YouTube; tombol 🔍 Cek kolom; selector dipusatkan di `SEL`; tag YouTube otomatis diisi satu per satu jika gabungan koma gagal

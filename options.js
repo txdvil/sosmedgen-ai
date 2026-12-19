@@ -30,6 +30,69 @@ function collect() {
   settings.extraRules = $("extraRules").value.trim();
   settings.language = $("language").value;
   settings.appendHashtagsToCaption = $("appendHashtags").checked;
+  settings.shopeeTemplate = $("shopeeTemplate").value.trim();
+}
+
+// ---------- situs Shopee Linker ----------
+async function getSalSites() {
+  const { salSites = [] } = await chrome.storage.local.get("salSites");
+  return salSites;
+}
+
+async function renderSalSites() {
+  const sites = await getSalSites();
+  const box = $("salSites");
+  box.innerHTML = sites.length ? "" : '<p class="small muted">Belum ada situs terhubung.</p>';
+  sites.forEach((site, i) => {
+    const row = document.createElement("div");
+    row.className = "sal-site";
+    row.innerHTML = `<b></b><span class="small muted"></span><span class="sal-stat small"></span>
+      <button type="button" data-test>🧪 Tes</button><button type="button" data-del>🗑</button>`;
+    row.querySelector("b").textContent = site.n;
+    row.querySelector(".muted").textContent = site.u.replace(/\/wp-json\/.*$/, "");
+    const stat = row.querySelector(".sal-stat");
+    row.querySelector("[data-test]").onclick = async () => {
+      stat.textContent = "Mengetes...";
+      try {
+        if (!(await chrome.permissions.contains({ origins: [siteOriginPattern(site)] }))) {
+          if (!(await chrome.permissions.request({ origins: [siteOriginPattern(site)] }))) throw new Error("izin akses ditolak");
+        }
+        const r = await salPing(site);
+        stat.textContent = `✅ ${r.products} produk · plugin v${r.version || "?"}`;
+      } catch (e) { stat.textContent = "❌ " + e.message; }
+    };
+    row.querySelector("[data-del]").onclick = async () => {
+      const list = await getSalSites();
+      list.splice(i, 1);
+      await chrome.storage.local.set({ salSites: list });
+      await chrome.storage.local.remove("salCache");
+      renderSalSites();
+    };
+    box.appendChild(row);
+  });
+}
+
+async function addSalSite() {
+  const msg = $("salMsg");
+  msg.style.color = "";
+  try {
+    const site = parsePairCode($("salCode").value);
+    // izin akses harus diminta langsung dari klik pengguna
+    const granted = await chrome.permissions.request({ origins: [siteOriginPattern(site)] });
+    if (!granted) throw new Error("Izin akses ke " + site.n + " ditolak. Tanpa izin, produk tidak bisa diambil.");
+    msg.textContent = "Menghubungkan ke " + site.n + "...";
+    const r = await salPing(site);
+    const list = (await getSalSites()).filter((s) => s.u !== site.u);
+    list.push(site);
+    await chrome.storage.local.set({ salSites: list });
+    await chrome.storage.local.remove("salCache");
+    $("salCode").value = "";
+    msg.textContent = `✅ ${site.n} terhubung (${r.products} produk).`;
+    renderSalSites();
+  } catch (e) {
+    msg.style.color = "var(--err)";
+    msg.textContent = "❌ " + e.message;
+  }
 }
 
 // Router selain Classai: minta izin akses ke alamatnya (harus dari klik pengguna).
@@ -66,6 +129,9 @@ async function init() {
   $("extraRules").value = settings.extraRules;
   $("language").value = settings.language;
   $("appendHashtags").checked = settings.appendHashtagsToCaption !== false;
+  $("shopeeTemplate").value = settings.shopeeTemplate || SHOPEE_DEFAULT_TEMPLATE;
+  $("btnSalAdd").onclick = addSalSite;
+  renderSalSites();
   showProvider();
 
   $("provider").addEventListener("change", () => {

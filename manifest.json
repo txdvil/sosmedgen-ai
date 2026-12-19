@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SosmedGen AI - Judul, Caption & Tag",
   "short_name": "SosmedGen AI",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Generate judul, caption, dan tag dengan AI untuk YouTube, TikTok, Instagram, Facebook, Threads, X, dan Pinterest, lalu isi otomatis ke halaman upload.",
   "icons": {
     "16": "icons/icon16.png",

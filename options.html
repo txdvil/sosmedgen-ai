@@ -69,6 +69,22 @@
       </div>
     </section>
 
+    <section class="card">
+      <h2>3. Link Shopee affiliate (opsional)</h2>
+      <p class="small muted">Ambil produk dan link affiliate dari plugin WordPress <b>Shopee Auto Affiliate Linker</b>, lalu tempel kalimat link-nya ke caption. Kodenya sama dengan yang dipakai ekstensi Cari Komisi: di WordPress buka <b>Shopee Linker → Cari Komisi</b> → <b>Salin kode</b>.</p>
+      <label for="salCode">Kode situs (diawali SAL1:)</label>
+      <div class="inline">
+        <input id="salCode" placeholder="SAL1:..." autocomplete="off" />
+        <button id="btnSalAdd" type="button">➕ Tambah situs</button>
+      </div>
+      <div id="salMsg" class="small muted"></div>
+      <div id="salSites" class="sal-sites"></div>
+
+      <label for="shopeeTemplate">Format kalimat</label>
+      <input id="shopeeTemplate" />
+      <div class="small muted">Kode yang bisa dipakai: <code>{nama}</code> nama produk, <code>{link}</code> link affiliate, <code>{situs}</code> nama situs asal. Disimpan dengan tombol 💾 Simpan.</div>
+    </section>
+
     <button id="btnSave" class="primary" style="width:auto;padding:10px 22px">💾 Simpan</button>
     <button id="btnTest" type="button" style="margin-left:8px">🧪 Tes koneksi</button>
     <span id="saved" class="saved"></span>
@@ -76,6 +92,7 @@
   </div>
   <script src="platforms.js"></script>
   <script src="ai.js"></script>
+  <script src="shopee.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

@@ -135,6 +135,21 @@
       </div>
     </section>
 
+    <section class="card" id="shopeeBox">
+      <div class="row">
+        <label>🛒 Link Shopee affiliate</label>
+        <button id="shpRefresh" class="link-btn" type="button" title="Ambil ulang daftar produk dari WordPress">🔄 Muat ulang</button>
+      </div>
+      <div id="shpStatus" class="small muted"></div>
+      <div id="shpList" class="shp-list"></div>
+      <input id="shpSearch" placeholder="Cari produk lain di database..." autocomplete="off" />
+      <div id="shpSearchList" class="shp-list"></div>
+      <div class="grid2">
+        <button id="shpCopy" type="button">📋 Salin terpilih</button>
+        <button id="shpAppend" type="button">➕ Tambah ke caption</button>
+      </div>
+    </section>
+
     <details class="card" id="historyBox">
       <summary>Riwayat</summary>
       <div id="history"></div>
@@ -144,6 +159,7 @@
 
   <script src="platforms.js"></script>
   <script src="ai.js"></script>
+  <script src="shopee.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>
